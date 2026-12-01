@@ -816,10 +816,10 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
-                    Category Spending Limits (Optional)
+                    Category Monthly Budget Limits (Optional)
                   </label>
                   <span className="text-[11px] text-slate-500">
-                    Compare against {formatMonthYear(selectedYearMonth)} spend &middot; tracked in Insights
+                    Compare against {formatMonthYear(selectedYearMonth)} spend &middot; tracked in Monthly &amp; Insights
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
