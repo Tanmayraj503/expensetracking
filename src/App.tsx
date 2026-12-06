@@ -644,9 +644,8 @@ export default function App() {
               budgetSettings={budgetSettings}
               selectedYearMonth={selectedYearMonth}
               onSelectYearMonth={handleSelectYearMonth}
-              onOpenBudgetModal={handleOpenBudgetModal}
+              onOpenBudgetModal={() => handleOpenBudgetModal('budget')}
               theme={theme}
-              recurringRules={recurringRules}
             />
           )}
         </main>

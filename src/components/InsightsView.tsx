@@ -29,8 +29,6 @@ import {
   Zap,
   Minus,
   ArrowLeftRight,
-  PiggyBank,
-  Repeat,
 } from 'lucide-react';
 import {
   PieChart as RechartsPieChart,
@@ -49,7 +47,7 @@ import {
   ComposedChart,
   ReferenceLine,
 } from 'recharts';
-import { Expense, BudgetSettings, MonthSummary, EndOfMonthProjection, CategoryProjection, ExpenseCategory, RecurringRule } from '../types';
+import { Expense, BudgetSettings, MonthSummary, EndOfMonthProjection, CategoryProjection, ExpenseCategory } from '../types';
 import {
   formatCurrency,
   formatMonthYear,
@@ -59,8 +57,6 @@ import {
   getPreviousYearMonth,
   calculateCategoryBreakdown,
   CURRENCY_SYMBOLS,
-  calculateGoalSavings,
-  calculateGoalBudgetMetrics,
 } from '../utils/formatters';
 import { CATEGORY_COLORS, CATEGORIES } from '../data/sampleExpenses';
 
@@ -105,9 +101,8 @@ interface InsightsViewProps {
   budgetSettings: BudgetSettings;
   selectedYearMonth: string;
   onSelectYearMonth: (ym: string) => void;
-  onOpenBudgetModal: (initialTab?: 'budget' | 'goals' | 'assistant') => void;
+  onOpenBudgetModal: () => void;
   theme?: 'dark' | 'light';
-  recurringRules?: RecurringRule[];
 }
 
 // Accessible high-contrast color palette for common and custom labels
@@ -156,7 +151,6 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   onSelectYearMonth,
   onOpenBudgetModal,
   theme = 'dark',
-  recurringRules = [],
 }) => {
   const [insights, setInsights] = useState<FinancialInsight | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -183,7 +177,6 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   const [showIdealPace, setShowIdealPace] = useState<boolean>(true);
   const [showCategoryForecast, setShowCategoryForecast] = useState<boolean>(false);
   const [categoryLimitFilter, setCategoryLimitFilter] = useState<'all' | 'capped' | 'attention'>('all');
-  const [goalFilter, setGoalFilter] = useState<'all' | 'active' | 'completed'>('all');
 
   // Calendar Heatmap state
   const [heatmapCategory, setHeatmapCategory] = useState<'all' | ExpenseCategory>('all');
@@ -1151,75 +1144,6 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       unbudgetedActiveCount,
     };
   }, [expenses, selectedYearMonth, budgetSettings.categoryBudgets]);
-
-  // --------------------------------------------------------------------------
-  // PROGRESS TOWARD GOAL WIDGET DATA
-  // --------------------------------------------------------------------------
-  const goalProgressData = useMemo(() => {
-    const goals = budgetSettings.savingsGoals || [];
-    const items = goals.map((goal) => {
-      const savings = calculateGoalSavings(goal, expenses);
-      const metrics = calculateGoalBudgetMetrics(
-        goal,
-        expenses,
-        budgetSettings.categoryBudgets,
-        selectedYearMonth
-      );
-      const linkedRule = goal.recurringRuleId
-        ? recurringRules.find((r) => r.id === goal.recurringRuleId)
-        : undefined;
-
-      const monthlyContribution = metrics.monthlyContribution;
-      const estimatedMonthsToGoal =
-        !savings.isCompleted && monthlyContribution > 0 && savings.remainingAmount > 0
-          ? Math.ceil(savings.remainingAmount / monthlyContribution)
-          : null;
-
-      return {
-        goal,
-        savings,
-        metrics,
-        linkedRule,
-        estimatedMonthsToGoal,
-        shortLabel: goal.name.length > 16 ? `${goal.name.slice(0, 14)}…` : goal.name,
-        savedForChart: Math.min(savings.totalSaved, goal.targetAmount),
-        remainingForChart: savings.remainingAmount,
-      };
-    });
-
-    const totalSaved = Math.round(items.reduce((s, item) => s + item.savings.totalSaved, 0) * 100) / 100;
-    const totalTarget = Math.round(items.reduce((s, item) => s + Math.max(0, item.goal.targetAmount), 0) * 100) / 100;
-    const totalRemaining = Math.max(0, Math.round((totalTarget - totalSaved) * 100) / 100);
-    const overallPercentage =
-      totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 1000) / 10) : 0;
-    const completedCount = items.filter((item) => item.savings.isCompleted).length;
-    const activeCount = items.length - completedCount;
-    const totalLinkedMonthly =
-      Math.round(
-        items
-          .filter((item) => item.metrics.linkedToBudget)
-          .reduce((s, item) => s + item.metrics.monthlyContribution, 0) * 100
-      ) / 100;
-    const onPaceCount = items.filter((item) => item.metrics.isOnPace).length;
-
-    return {
-      items,
-      totalSaved,
-      totalTarget,
-      totalRemaining,
-      overallPercentage,
-      completedCount,
-      activeCount,
-      totalLinkedMonthly,
-      onPaceCount,
-    };
-  }, [
-    budgetSettings.savingsGoals,
-    budgetSettings.categoryBudgets,
-    expenses,
-    selectedYearMonth,
-    recurringRules,
-  ]);
 
   return (
     <div className="space-y-6">
@@ -2450,7 +2374,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
 
             <button
               type="button"
-              onClick={() => onOpenBudgetModal('budget')}
+              onClick={onOpenBudgetModal}
               className="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
             >
               <Sliders className="w-3.5 h-3.5" />
@@ -2556,7 +2480,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     </p>
                     <button
                       type="button"
-                      onClick={() => onOpenBudgetModal('budget')}
+                      onClick={onOpenBudgetModal}
                       className="px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors"
                     >
                       Configure Category Limits
@@ -2621,7 +2545,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       {item.status === 'unbudgeted' && (
                         <button
                           type="button"
-                          onClick={() => onOpenBudgetModal('budget')}
+                          onClick={onOpenBudgetModal}
                           className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline shrink-0"
                         >
                           + Set Limit
@@ -2707,435 +2631,6 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
             </div>
           );
         })()}
-      </div>
-
-      {/* ---------------------------------------------------------------------- */}
-      {/* PROGRESS TOWARD GOAL VISUAL WIDGET                                     */}
-      {/* ---------------------------------------------------------------------- */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
-        {/* Header & Goal Filter / CTA */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
-                <PiggyBank className="w-4 h-4" />
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
-                Progress Toward Goal
-              </h3>
-              {goalProgressData.items.length > 0 && (
-                <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 tabular-nums">
-                  {goalProgressData.completedCount} / {goalProgressData.items.length} achieved
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Track target amounts, deadlines, and required monthly savings pace across your financial goals
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {goalProgressData.items.length > 0 && (
-              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-lg border border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setGoalFilter('all')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                    goalFilter === 'all'
-                      ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  All ({goalProgressData.items.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGoalFilter('active')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                    goalFilter === 'active'
-                      ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  In Progress ({goalProgressData.activeCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGoalFilter('completed')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                    goalFilter === 'completed'
-                      ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Completed ({goalProgressData.completedCount})
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onOpenBudgetModal('goals')}
-              className="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Target className="w-3.5 h-3.5" />
-              <span>{goalProgressData.items.length > 0 ? 'Manage Goals' : 'Define Savings Goal'}</span>
-            </button>
-          </div>
-        </div>
-
-        {goalProgressData.items.length > 0 ? (
-          <>
-            {/* Portfolio Goal KPI Strip & Overall Milestone Progress Bar */}
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 space-y-4">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                <div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">
-                    Saved Toward Goals
-                  </span>
-                  <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                    {formatCurrency(goalProgressData.totalSaved, currency)}
-                  </span>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-500 block">
-                    of {formatCurrency(goalProgressData.totalTarget, currency)} target
-                  </span>
-                </div>
-
-                <div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">
-                    Remaining to Target
-                  </span>
-                  <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white">
-                    {formatCurrency(goalProgressData.totalRemaining, currency)}
-                  </span>
-                  <span className="text-[11px] text-slate-500 block">
-                    {goalProgressData.activeCount} active {goalProgressData.activeCount === 1 ? 'goal' : 'goals'}
-                  </span>
-                </div>
-
-                <div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">
-                    Monthly Reserve Pace
-                  </span>
-                  <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white">
-                    {formatCurrency(goalProgressData.totalLinkedMonthly, currency)}
-                    <span className="text-xs font-normal text-slate-500">/mo</span>
-                  </span>
-                  <span className="text-[11px] text-slate-500 block">
-                    Allocated in monthly budget
-                  </span>
-                </div>
-
-                <div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">
-                    Deadline Pace Health
-                  </span>
-                  <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white">
-                    {goalProgressData.onPaceCount}
-                    <span className="text-xs font-normal text-slate-500"> / {goalProgressData.items.length}</span>
-                  </span>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block font-medium">
-                    On schedule for deadline
-                  </span>
-                </div>
-              </div>
-
-              {/* Overall Milestone Progress Track */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-                  <span className="font-sans text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                    Combined Progress Toward All Financial Goals
-                  </span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                    {goalProgressData.overallPercentage.toFixed(1)}%
-                  </span>
-                </div>
-                <div
-                  className="relative w-full h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden"
-                  role="progressbar"
-                  aria-label="Combined progress toward all financial goals"
-                  aria-valuenow={Math.round(goalProgressData.overallPercentage)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                    style={{ width: `${Math.min(100, goalProgressData.overallPercentage)}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                  <span>0%</span>
-                  <span>25%</span>
-                  <span>50%</span>
-                  <span>75%</span>
-                  <span>100% Target</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Visual Goal Comparison Bar Chart */}
-            <div className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800/80 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Saved vs. Remaining Target by Goal
-                </span>
-                <div className="flex items-center gap-4 text-[11px]">
-                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" />
-                    Saved
-                  </span>
-                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-slate-300 dark:bg-slate-700 inline-block" />
-                    Remaining to Target
-                  </span>
-                </div>
-              </div>
-
-              <div className="w-full h-56 select-none">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={goalProgressData.items}
-                    layout="vertical"
-                    margin={{ top: 4, right: 20, left: 10, bottom: 4 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
-                      horizontal={false}
-                    />
-                    <XAxis
-                      type="number"
-                      stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
-                      fontSize={11}
-                      tickLine={false}
-                      axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
-                      tickFormatter={(val) =>
-                        val >= 1000
-                          ? `${CURRENCY_SYMBOLS[currency] || '$'}${(val / 1000).toFixed(1)}k`
-                          : `${CURRENCY_SYMBOLS[currency] || '$'}${val}`
-                      }
-                    />
-                    <YAxis
-                      type="category"
-                      dataKey="shortLabel"
-                      stroke={theme === 'light' ? '#475569' : '#cbd5e1'}
-                      fontSize={11}
-                      tickLine={false}
-                      axisLine={false}
-                      width={110}
-                    />
-                    <RechartsTooltip
-                      cursor={{ fill: theme === 'light' ? 'rgba(15, 23, 42, 0.04)' : 'rgba(148, 163, 184, 0.06)' }}
-                      content={({ active, payload }) => {
-                        if (!active || !payload || !payload.length) return null;
-                        const entry = payload[0]?.payload;
-                        if (!entry) return null;
-                        return (
-                          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 rounded-xl shadow-xl text-xs font-mono space-y-1.5 min-w-[210px]">
-                            <div className="font-sans font-bold text-slate-900 dark:text-white">
-                              {entry.goal.name}
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-500 font-sans">Saved:</span>
-                              <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                {formatCurrency(entry.savings.totalSaved, currency)}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-500 font-sans">Target:</span>
-                              <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
-                                {formatCurrency(entry.goal.targetAmount, currency)}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-500 font-sans">Progress:</span>
-                              <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                {entry.savings.percentage.toFixed(1)}%
-                              </span>
-                            </div>
-                            {entry.goal.targetDate && (
-                              <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-                                <span className="text-slate-500 font-sans">Deadline:</span>
-                                <span className="text-slate-700 dark:text-slate-300">{entry.goal.targetDate}</span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }}
-                    />
-                    <Bar dataKey="savedForChart" stackId="goal" fill="#10b981" radius={[0, 0, 0, 0]} barSize={20} />
-                    <Bar
-                      dataKey="remainingForChart"
-                      stackId="goal"
-                      fill={theme === 'light' ? '#cbd5e1' : '#334155'}
-                      radius={[0, 4, 4, 0]}
-                      barSize={20}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* Individual Goal Progress Cards */}
-            {(() => {
-              const filteredGoals = goalProgressData.items.filter((item) => {
-                if (goalFilter === 'active') return !item.savings.isCompleted;
-                if (goalFilter === 'completed') return item.savings.isCompleted;
-                return true;
-              });
-
-              if (filteredGoals.length === 0) {
-                return (
-                  <div className="p-6 text-center bg-slate-50 dark:bg-slate-950/40 rounded-xl border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                    No {goalFilter === 'completed' ? 'completed' : 'in-progress'} goals match this filter.
-                  </div>
-                );
-              }
-
-              return (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {filteredGoals.map(({ goal, savings, metrics, linkedRule, estimatedMonthsToGoal }) => {
-                    const catBarColor = CATEGORY_COLORS[goal.category]?.bar || '#10b981';
-                    const barWidth = savings.totalSaved === 0 ? 0 : Math.min(100, Math.max(2, savings.percentage));
-
-                    return (
-                      <div
-                        key={goal.id}
-                        className="p-4 rounded-xl bg-slate-50/70 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800/80 flex flex-col justify-between gap-3"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <h4 className="text-sm font-bold text-slate-950 dark:text-white truncate">
-                                  {goal.name}
-                                </h4>
-                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                  {goal.category}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                                {goal.targetDate ? (
-                                  <span className="inline-flex items-center gap-1">
-                                    <Calendar className="w-3 h-3 text-slate-400" />
-                                    Deadline: {goal.targetDate}
-                                    {metrics.monthsUntilTarget !== null && !savings.isCompleted && (
-                                      <span className="text-slate-400">({metrics.monthsUntilTarget} mo)</span>
-                                    )}
-                                  </span>
-                                ) : (
-                                  <span>No deadline set</span>
-                                )}
-                                {linkedRule && (
-                                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
-                                    <Repeat className="w-3 h-3" />
-                                    {formatCurrency(linkedRule.amount, currency)}/{linkedRule.frequency}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {savings.isCompleted ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Goal Met</span>
-                              </span>
-                            ) : metrics.requiredMonthlyPace !== null ? (
-                              metrics.isOnPace ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>On Pace</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
-                                  <AlertTriangle className="w-3.5 h-3.5" />
-                                  <span>Behind Pace</span>
-                                </span>
-                              )
-                            ) : null}
-                          </div>
-
-                          {/* Amounts & Visual Progress Bar */}
-                          <div className="space-y-1.5 pt-1">
-                            <div className="flex items-baseline justify-between font-mono tabular-nums text-xs">
-                              <div>
-                                <span className="text-base font-bold text-slate-950 dark:text-white">
-                                  {formatCurrency(savings.totalSaved, currency)}
-                                </span>
-                                <span className="text-slate-500 dark:text-slate-400 ml-1">
-                                  / {formatCurrency(goal.targetAmount, currency)}
-                                </span>
-                              </div>
-                              <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                                {savings.percentage.toFixed(1)}%
-                              </span>
-                            </div>
-
-                            <div
-                              className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden"
-                              role="progressbar"
-                              aria-label={`${goal.name} progress toward goal`}
-                              aria-valuenow={Math.round(savings.percentage)}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                            >
-                              <div
-                                className="h-full rounded-full transition-all duration-300"
-                                style={{
-                                  width: `${barWidth}%`,
-                                  backgroundColor: catBarColor,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Footer Pace & Breakdown Metadata */}
-                        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                          <span>
-                            {savings.isCompleted
-                              ? 'Target achieved'
-                              : `${formatCurrency(savings.remainingAmount, currency)} remaining`}
-                          </span>
-
-                          {!savings.isCompleted && (
-                            <span>
-                              {metrics.requiredMonthlyPace !== null
-                                ? `Need ${formatCurrency(metrics.requiredMonthlyPace, currency)}/mo`
-                                : estimatedMonthsToGoal !== null
-                                ? `~${estimatedMonthsToGoal} mo at current reserve`
-                                : metrics.monthlyContribution > 0
-                                ? `Reserve ${formatCurrency(metrics.monthlyContribution, currency)}/mo`
-                                : 'Set monthly reserve'}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-          </>
-        ) : (
-          <div className="p-6 text-center bg-slate-50 dark:bg-slate-950/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2.5">
-            <PiggyBank className="w-7 h-7 text-slate-400 mx-auto" />
-            <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-              No savings goals defined yet
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-              Define a target amount and deadline in the Savings Goals tab to track your progress and required monthly pace here.
-            </p>
-            <button
-              type="button"
-              onClick={() => onOpenBudgetModal('goals')}
-              className="px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors inline-flex items-center gap-1.5"
-            >
-              <Target className="w-3.5 h-3.5" />
-              <span>Create First Savings Goal</span>
-            </button>
-          </div>
-        )}
       </div>
 
       {/* ---------------------------------------------------------------------- */}
@@ -4691,7 +4186,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                 </h4>
                 <button
                   type="button"
-                  onClick={() => onOpenBudgetModal('budget')}
+                  onClick={onOpenBudgetModal}
                   className="text-xs text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 font-medium"
                 >
                   Adjust in Settings
