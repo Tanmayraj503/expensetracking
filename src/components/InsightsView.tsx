@@ -182,6 +182,11 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   const [heatmapCategory, setHeatmapCategory] = useState<'all' | ExpenseCategory>('all');
   const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
 
+  // 6-Month Monthly Expenditure Trend state
+  const [sixMonthCategory, setSixMonthCategory] = useState<'all' | ExpenseCategory>('all');
+  const [showSixMonthBudgetLine, setShowSixMonthBudgetLine] = useState<boolean>(true);
+  const [showSixMonthAverageLine, setShowSixMonthAverageLine] = useState<boolean>(true);
+
   const currency = budgetSettings.currency;
 
   const fetchInsights = async () => {
@@ -1047,6 +1052,186 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       chartData,
     };
   }, [expenses, selectedYearMonth, forecast.daysElapsed, forecast.daysInMonth]);
+
+  // --------------------------------------------------------------------------
+  // 6-Month Monthly Expenditure Trend (Ending at Selected Month)
+  // --------------------------------------------------------------------------
+  const sixMonthTrend = useMemo(() => {
+    const monthKeys: string[] = [];
+    let cursor = selectedYearMonth;
+    for (let i = 0; i < 6; i++) {
+      monthKeys.unshift(cursor);
+      cursor = getPreviousYearMonth(cursor);
+    }
+
+    const applicableBudgetCap =
+      sixMonthCategory === 'all'
+        ? budgetSettings.monthlyBudget
+        : budgetSettings.categoryBudgets?.[sixMonthCategory] || 0;
+
+    const points = monthKeys.map((ym, idx) => {
+      const monthExps = expenses.filter(
+        (e) =>
+          e.date.startsWith(ym) &&
+          (sixMonthCategory === 'all' || e.category === sixMonthCategory)
+      );
+      const totalSpend =
+        Math.round(monthExps.reduce((sum, e) => sum + e.amount, 0) * 100) / 100;
+      const txCount = monthExps.length;
+
+      // Top category in that month (across all categories or filtered)
+      const catTotals = new Map<ExpenseCategory, number>();
+      monthExps.forEach((e) => {
+        catTotals.set(e.category, (catTotals.get(e.category) || 0) + e.amount);
+      });
+      let topCategory: ExpenseCategory | null = null;
+      let topCategoryAmount = 0;
+      catTotals.forEach((amt, cat) => {
+        if (amt > topCategoryAmount) {
+          topCategoryAmount = amt;
+          topCategory = cat;
+        }
+      });
+
+      const fullLabel = formatMonthYear(ym);
+      const [yearStr, monthStr] = ym.split('-');
+      const monthNamesShort = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      const mIdx = Math.max(0, Math.min(11, parseInt(monthStr, 10) - 1));
+      const shortLabel = `${monthNamesShort[mIdx]} '${yearStr.slice(2)}`;
+
+      const isOverBudget = applicableBudgetCap > 0 && totalSpend > applicableBudgetCap + 0.005;
+      const budgetVariance =
+        applicableBudgetCap > 0
+          ? Math.round((totalSpend - applicableBudgetCap) * 100) / 100
+          : null;
+
+      return {
+        index: idx,
+        yearMonth: ym,
+        shortLabel,
+        fullLabel,
+        totalSpend,
+        txCount,
+        hasActivity: txCount > 0,
+        isSelected: ym === selectedYearMonth,
+        isOverBudget,
+        budgetVariance,
+        topCategory,
+        topCategoryAmount: Math.round(topCategoryAmount * 100) / 100,
+        momDelta: null as number | null,
+        momPct: null as number | null,
+      };
+    });
+
+    // Attach month-over-month deltas along the 6-month series
+    for (let i = 1; i < points.length; i++) {
+      const prev = points[i - 1];
+      const curr = points[i];
+      if (prev.totalSpend > 0 || curr.totalSpend > 0) {
+        const delta = Math.round((curr.totalSpend - prev.totalSpend) * 100) / 100;
+        curr.momDelta = delta;
+        curr.momPct =
+          prev.totalSpend > 0
+            ? Math.round(((curr.totalSpend - prev.totalSpend) / prev.totalSpend) * 1000) / 10
+            : null;
+      }
+    }
+
+    const activePoints = points.filter((p) => p.hasActivity);
+    const windowTotal =
+      Math.round(points.reduce((sum, p) => sum + p.totalSpend, 0) * 100) / 100;
+    const activeMonthsCount = activePoints.length;
+    const avgActiveMonthly =
+      activeMonthsCount > 0
+        ? Math.round((windowTotal / activeMonthsCount) * 100) / 100
+        : 0;
+
+    const monthsWithinBudget =
+      applicableBudgetCap > 0
+        ? activePoints.filter((p) => p.totalSpend <= applicableBudgetCap + 0.005).length
+        : 0;
+
+    // Compare selected month against the earliest prior active month in the 6-month window
+    const latestPoint = points[points.length - 1];
+    const priorActivePoints = activePoints.filter((p) => p.yearMonth !== selectedYearMonth);
+    const baselinePoint = priorActivePoints.length > 0 ? priorActivePoints[0] : null;
+
+    let netDeltaVsBaseline: number | null = null;
+    let netPctVsBaseline: number | null = null;
+    if (baselinePoint && baselinePoint.totalSpend > 0 && latestPoint.hasActivity) {
+      netDeltaVsBaseline =
+        Math.round((latestPoint.totalSpend - baselinePoint.totalSpend) * 100) / 100;
+      netPctVsBaseline =
+        Math.round(
+          ((latestPoint.totalSpend - baselinePoint.totalSpend) / baselinePoint.totalSpend) * 1000
+        ) / 10;
+    }
+
+    const highestActivePoint =
+      activePoints.length > 0
+        ? [...activePoints].sort((a, b) => b.totalSpend - a.totalSpend)[0]
+        : null;
+    const lowestActivePoint =
+      activePoints.length > 0
+        ? [...activePoints].sort((a, b) => a.totalSpend - b.totalSpend)[0]
+        : null;
+
+    let trendStatus: 'improving' | 'elevated' | 'steady' | 'insufficient' = 'insufficient';
+    if (netDeltaVsBaseline !== null && netPctVsBaseline !== null) {
+      if (netPctVsBaseline <= -3) {
+        trendStatus = 'improving';
+      } else if (netPctVsBaseline >= 3) {
+        trendStatus = 'elevated';
+      } else {
+        trendStatus = 'steady';
+      }
+    } else if (activePoints.length === 1 && applicableBudgetCap > 0) {
+      trendStatus = latestPoint.isOverBudget ? 'elevated' : 'improving';
+    }
+
+    const lineColor =
+      sixMonthCategory === 'all'
+        ? '#10b981'
+        : CATEGORY_COLORS[sixMonthCategory]?.bar || '#10b981';
+
+    return {
+      points,
+      startLabel: points[0]?.fullLabel || '',
+      endLabel: points[points.length - 1]?.fullLabel || '',
+      applicableBudgetCap,
+      windowTotal,
+      activeMonthsCount,
+      avgActiveMonthly,
+      monthsWithinBudget,
+      baselinePoint,
+      latestPoint,
+      netDeltaVsBaseline,
+      netPctVsBaseline,
+      highestActivePoint,
+      lowestActivePoint,
+      trendStatus,
+      lineColor,
+    };
+  }, [
+    expenses,
+    selectedYearMonth,
+    sixMonthCategory,
+    budgetSettings.monthlyBudget,
+    budgetSettings.categoryBudgets,
+  ]);
 
   // --------------------------------------------------------------------------
   // Category Spending Limits & Progress (Selected Month vs Assigned Caps)
@@ -2311,6 +2496,449 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
         ) : (
           <div className="p-6 text-center bg-slate-50 dark:bg-slate-950/40 rounded-xl border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
             No expenses logged in {monthOverMonth.currentLabel} or {monthOverMonth.prevLabel} to compare yet.
+          </div>
+        )}
+      </div>
+
+      {/* ---------------------------------------------------------------------- */}
+      {/* 6-MONTH MONTHLY EXPENDITURE TREND (RECHARTS LINE CHART)                */}
+      {/* ---------------------------------------------------------------------- */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+        {/* Header & Controls */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
+                <LineChartIcon className="w-4 h-4" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                6-Month Monthly Expenditure Trend
+              </h3>
+              {sixMonthTrend.trendStatus === 'improving' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                  <TrendingDown className="w-3 h-3" />
+                  Spending Improving
+                </span>
+              )}
+              {sixMonthTrend.trendStatus === 'elevated' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60">
+                  <TrendingUp className="w-3 h-3" />
+                  Upward Spend Trend
+                </span>
+              )}
+              {sixMonthTrend.trendStatus === 'steady' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                  <Minus className="w-3 h-3" />
+                  Steady Pace
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+              Total monthly expenditure trajectory from {sixMonthTrend.startLabel} to{' '}
+              {sixMonthTrend.endLabel} across {sixMonthTrend.activeMonthsCount} active{' '}
+              {sixMonthTrend.activeMonthsCount === 1 ? 'month' : 'months'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Category Scope Filter */}
+            <select
+              aria-label="Filter 6-month expenditure trend by category"
+              value={sixMonthCategory}
+              onChange={(e) => setSixMonthCategory(e.target.value as 'all' | ExpenseCategory)}
+              className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-hidden focus:border-emerald-500 transition-colors"
+            >
+              <option value="all">All Categories</option>
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+
+            {sixMonthTrend.avgActiveMonthly > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowSixMonthAverageLine((prev) => !prev)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1.5 ${
+                  showSixMonthAverageLine
+                    ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-800'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    showSixMonthAverageLine ? 'bg-indigo-500' : 'bg-slate-400'
+                  }`}
+                />
+                <span>6M Avg</span>
+              </button>
+            )}
+
+            {sixMonthTrend.applicableBudgetCap > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowSixMonthBudgetLine((prev) => !prev)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1.5 ${
+                  showSixMonthBudgetLine
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    showSixMonthBudgetLine ? 'bg-amber-500' : 'bg-slate-400'
+                  }`}
+                />
+                <span>
+                  {sixMonthCategory === 'all' ? 'Monthly Cap' : 'Category Cap'} (
+                  {formatCurrency(sixMonthTrend.applicableBudgetCap, currency)})
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 4-Column 6-Month Summary KPI Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              6-Month Total Spend
+            </span>
+            <span className="text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white block">
+              {formatCurrency(sixMonthTrend.windowTotal, currency)}
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-mono tabular-nums">
+              Across {sixMonthTrend.activeMonthsCount} of 6 months
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              Active Monthly Average
+            </span>
+            <span className="text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white block">
+              {formatCurrency(sixMonthTrend.avgActiveMonthly, currency)}
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-mono tabular-nums">
+              {sixMonthTrend.lowestActivePoint
+                ? `Leanest: ${sixMonthTrend.lowestActivePoint.shortLabel} (${formatCurrency(
+                    sixMonthTrend.lowestActivePoint.totalSpend,
+                    currency
+                  )})`
+                : 'No active months'}
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              Trend vs. Earliest Month
+            </span>
+            {sixMonthTrend.netDeltaVsBaseline !== null && sixMonthTrend.netPctVsBaseline !== null ? (
+              <>
+                <span
+                  className={`text-xl font-bold font-mono tabular-nums flex items-center gap-1 ${
+                    sixMonthTrend.netDeltaVsBaseline <= 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {sixMonthTrend.netDeltaVsBaseline <= 0 ? (
+                    <TrendingDown className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <TrendingUp className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {sixMonthTrend.netPctVsBaseline > 0 ? '+' : ''}
+                    {sixMonthTrend.netPctVsBaseline.toFixed(1)}%
+                  </span>
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-mono tabular-nums">
+                  {sixMonthTrend.netDeltaVsBaseline > 0 ? '+' : ''}
+                  {formatCurrency(sixMonthTrend.netDeltaVsBaseline, currency)} vs{' '}
+                  {sixMonthTrend.baselinePoint?.shortLabel}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-xl font-bold font-mono tabular-nums text-slate-400 block">
+                  —
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  Needs 2+ active months
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              Budget Discipline (6M)
+            </span>
+            {sixMonthTrend.applicableBudgetCap > 0 && sixMonthTrend.activeMonthsCount > 0 ? (
+              <>
+                <span className="text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white block">
+                  {sixMonthTrend.monthsWithinBudget}
+                  <span className="text-xs font-normal text-slate-500 ml-1">
+                    / {sixMonthTrend.activeMonthsCount} within cap
+                  </span>
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-mono tabular-nums">
+                  {sixMonthTrend.highestActivePoint
+                    ? `Peak: ${sixMonthTrend.highestActivePoint.shortLabel} (${formatCurrency(
+                        sixMonthTrend.highestActivePoint.totalSpend,
+                        currency
+                      )})`
+                    : '—'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-xl font-bold font-mono tabular-nums text-slate-400 block">
+                  —
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  No cap assigned for scope
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Recharts 6-Month LineChart */}
+        {sixMonthTrend.activeMonthsCount > 0 ? (
+          <div className="space-y-4">
+            <div className="w-full h-72 sm:h-80 select-none pt-1">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={sixMonthTrend.points}
+                  margin={{ top: 16, right: 20, left: 0, bottom: 6 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="shortLabel"
+                    stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                  />
+                  <YAxis
+                    stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                    fontSize={11}
+                    tickLine={false}
+                    axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                    tickFormatter={(val) => {
+                      const sym = CURRENCY_SYMBOLS[currency] || '$';
+                      return val >= 1000 ? `${sym}${(val / 1000).toFixed(1)}k` : `${sym}${val}`;
+                    }}
+                    width={60}
+                  />
+
+                  {showSixMonthAverageLine && sixMonthTrend.avgActiveMonthly > 0 && (
+                    <ReferenceLine
+                      y={sixMonthTrend.avgActiveMonthly}
+                      stroke="#6366f1"
+                      strokeDasharray="3 3"
+                      strokeWidth={1.5}
+                      label={{
+                        value: `Avg: ${formatCurrency(sixMonthTrend.avgActiveMonthly, currency)}`,
+                        fill: theme === 'light' ? '#4338ca' : '#818cf8',
+                        fontSize: 10,
+                        position: 'insideBottomLeft',
+                      }}
+                    />
+                  )}
+
+                  {showSixMonthBudgetLine && sixMonthTrend.applicableBudgetCap > 0 && (
+                    <ReferenceLine
+                      y={sixMonthTrend.applicableBudgetCap}
+                      stroke="#f59e0b"
+                      strokeDasharray="5 4"
+                      strokeWidth={1.5}
+                      label={{
+                        value: `Cap: ${formatCurrency(sixMonthTrend.applicableBudgetCap, currency)}`,
+                        fill: theme === 'light' ? '#b45309' : '#fbbf24',
+                        fontSize: 10,
+                        position: 'insideTopRight',
+                      }}
+                    />
+                  )}
+
+                  <RechartsTooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload || !payload.length) return null;
+                      const pt = payload[0]?.payload;
+                      if (!pt) return null;
+
+                      return (
+                        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3.5 rounded-xl shadow-xl text-xs font-mono space-y-1.5 min-w-[230px]">
+                          <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-800">
+                            <span className="font-sans font-bold text-slate-900 dark:text-white">
+                              {pt.fullLabel}
+                            </span>
+                            <span className="text-[10px] text-slate-500 font-sans">
+                              {pt.txCount} {pt.txCount === 1 ? 'tx' : 'txs'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-sans text-[11px]">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: pt.isOverBudget
+                                    ? '#f43f5e'
+                                    : sixMonthTrend.lineColor,
+                                }}
+                              />
+                              <span>Total Spend:</span>
+                            </span>
+                            <span className="font-bold text-slate-950 dark:text-white tabular-nums">
+                              {formatCurrency(pt.totalSpend, currency)}
+                            </span>
+                          </div>
+
+                          {pt.momDelta !== null && (
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-slate-500 font-sans">vs. Prior Month:</span>
+                              <span
+                                className={`font-semibold tabular-nums ${
+                                  pt.momDelta < 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : pt.momDelta > 0
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-slate-500'
+                                }`}
+                              >
+                                {pt.momDelta > 0 ? '+' : ''}
+                                {formatCurrency(pt.momDelta, currency)}
+                                {pt.momPct !== null
+                                  ? ` (${pt.momPct > 0 ? '+' : ''}${pt.momPct.toFixed(1)}%)`
+                                  : ''}
+                              </span>
+                            </div>
+                          )}
+
+                          {pt.budgetVariance !== null && pt.hasActivity && (
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-slate-500 font-sans">vs. Monthly Cap:</span>
+                              <span
+                                className={`font-semibold tabular-nums ${
+                                  pt.budgetVariance <= 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {pt.budgetVariance <= 0
+                                  ? `${formatCurrency(Math.abs(pt.budgetVariance), currency)} under`
+                                  : `${formatCurrency(pt.budgetVariance, currency)} over`}
+                              </span>
+                            </div>
+                          )}
+
+                          {pt.topCategory && sixMonthCategory === 'all' && (
+                            <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px]">
+                              <span className="text-slate-500 font-sans">Top Category:</span>
+                              <span className="text-slate-700 dark:text-slate-300 font-sans font-semibold">
+                                {pt.topCategory} ({formatCurrency(pt.topCategoryAmount, currency)})
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }}
+                  />
+
+                  <Line
+                    type="monotone"
+                    dataKey="totalSpend"
+                    name="Monthly Expenditure"
+                    stroke={sixMonthTrend.lineColor}
+                    strokeWidth={3}
+                    dot={(dotProps: any) => {
+                      const { cx, cy, payload } = dotProps;
+                      if (typeof cx !== 'number' || typeof cy !== 'number') return <g key={dotProps.key} />;
+                      const isSelected = payload?.isSelected;
+                      const isOver = payload?.isOverBudget;
+                      const isZero = !payload?.hasActivity;
+                      const fill = isOver
+                        ? '#f43f5e'
+                        : isZero
+                        ? theme === 'light'
+                          ? '#cbd5e1'
+                          : '#475569'
+                        : sixMonthTrend.lineColor;
+
+                      return (
+                        <circle
+                          key={dotProps.key}
+                          cx={cx}
+                          cy={cy}
+                          r={isSelected ? 6 : 4}
+                          fill={fill}
+                          stroke={theme === 'light' ? '#ffffff' : '#0f172a'}
+                          strokeWidth={isSelected ? 2.5 : 1.5}
+                        />
+                      );
+                    }}
+                    activeDot={{
+                      r: 6.5,
+                      fill: sixMonthTrend.lineColor,
+                      stroke: '#ffffff',
+                      strokeWidth: 2,
+                    }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Interactive 6-Month Quick Switcher Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
+              {sixMonthTrend.points.map((pt) => (
+                <button
+                  key={pt.yearMonth}
+                  type="button"
+                  onClick={() => onSelectYearMonth(pt.yearMonth)}
+                  className={`p-2.5 rounded-lg border text-left transition-colors ${
+                    pt.isSelected
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700'
+                      : 'bg-slate-50/70 dark:bg-slate-950/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-[11px]">
+                    <span
+                      className={`font-semibold ${
+                        pt.isSelected
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {pt.shortLabel}
+                    </span>
+                    {pt.isOverBudget && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" title="Over budget cap" />
+                    )}
+                  </div>
+                  <div className="text-xs font-bold font-mono tabular-nums text-slate-950 dark:text-white mt-0.5">
+                    {formatCurrency(pt.totalSpend, currency)}
+                  </div>
+                  <div className="text-[10px] font-mono tabular-nums text-slate-500 mt-0.5">
+                    {pt.hasActivity
+                      ? `${pt.txCount} ${pt.txCount === 1 ? 'tx' : 'txs'}`
+                      : 'No logs'}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="p-6 text-center bg-slate-50 dark:bg-slate-950/40 rounded-xl border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+            No expenses logged during this 6-month window ({sixMonthTrend.startLabel} –{' '}
+            {sixMonthTrend.endLabel}).
           </div>
         )}
       </div>

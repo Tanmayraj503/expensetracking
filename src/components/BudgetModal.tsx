@@ -24,9 +24,10 @@ import {
   Sliders,
   Link2,
   Unlink,
+  Repeat,
 } from 'lucide-react';
-import { BudgetSettings, ExpenseCategory, SavingsGoal, Expense } from '../types';
-import { CATEGORIES, CATEGORY_COLORS } from '../data/sampleExpenses';
+import { BudgetSettings, ExpenseCategory, SavingsGoal, Expense, RecurringRule, PaymentMethod } from '../types';
+import { CATEGORIES, CATEGORY_COLORS, PAYMENT_METHODS } from '../data/sampleExpenses';
 import {
   CURRENCY_SYMBOLS,
   formatCurrency,
@@ -34,6 +35,7 @@ import {
   calculateGoalSavings,
   calculateGoalBudgetMetrics,
   matchExpenseToGoalTag,
+  getRecurringMonthlyEquivalent,
 } from '../utils/formatters';
 
 interface BudgetModalProps {
@@ -44,6 +46,8 @@ interface BudgetModalProps {
   initialTab?: 'budget' | 'goals' | 'assistant';
   expenses?: Expense[];
   selectedYearMonth?: string;
+  recurringRules?: RecurringRule[];
+  onSaveRecurringRule?: (ruleData: Omit<RecurringRule, 'id'>, existingId?: string) => RecurringRule | void;
 }
 
 type OptimizationStrategy = 'balanced' | 'aggressive-savings' | 'realistic-baseline';
@@ -80,6 +84,8 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
   initialTab = 'budget',
   expenses = [],
   selectedYearMonth = '2026-10',
+  recurringRules = [],
+  onSaveRecurringRule,
 }) => {
   const [activeTab, setActiveTab] = useState<'budget' | 'goals' | 'assistant'>(initialTab);
   const [monthlyBudget, setMonthlyBudget] = useState(budgetSettings.monthlyBudget.toString());
@@ -116,6 +122,13 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
   const [goalNotes, setGoalNotes] = useState('');
   const [goalMonthlyContribution, setGoalMonthlyContribution] = useState('150');
   const [goalLinkedToBudget, setGoalLinkedToBudget] = useState(true);
+  const [goalRecurringMode, setGoalRecurringMode] = useState<'none' | 'existing' | 'create'>('none');
+  const [goalRecurringRuleId, setGoalRecurringRuleId] = useState('');
+  const [newRuleMerchant, setNewRuleMerchant] = useState('');
+  const [newRuleAmount, setNewRuleAmount] = useState('150');
+  const [newRuleFrequency, setNewRuleFrequency] = useState<'daily' | 'weekly' | 'monthly'>('monthly');
+  const [newRuleStartDate, setNewRuleStartDate] = useState('2026-10-29');
+  const [newRulePaymentMethod, setNewRulePaymentMethod] = useState<PaymentMethod>('Bank Transfer');
   const [formError, setFormError] = useState<string | null>(null);
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
   const [editingInlineCapGoalId, setEditingInlineCapGoalId] = useState<string | null>(null);
@@ -181,6 +194,13 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
       setIsTagUserEdited(false);
       setGoalMonthlyContribution('150');
       setGoalLinkedToBudget(true);
+      setGoalRecurringMode('none');
+      setGoalRecurringRuleId('');
+      setNewRuleMerchant('');
+      setNewRuleAmount('150');
+      setNewRuleFrequency('monthly');
+      setNewRuleStartDate('2026-10-29');
+      setNewRulePaymentMethod('Bank Transfer');
       setExpandedGoalId(null);
       setEditingInlineCapGoalId(null);
       setInlineCapValue('');
@@ -329,6 +349,13 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
     setGoalNotes(defaultNotes);
     setGoalMonthlyContribution(defaultMonthly);
     setGoalLinkedToBudget(true);
+    setGoalRecurringMode('none');
+    setGoalRecurringRuleId('');
+    setNewRuleMerchant(defaultName ? `${defaultName} Auto-Save` : '');
+    setNewRuleAmount(defaultMonthly || '150');
+    setNewRuleFrequency('monthly');
+    setNewRuleStartDate('2026-10-29');
+    setNewRulePaymentMethod('Bank Transfer');
     setFormError(null);
     setIsGoalFormOpen(true);
   };
@@ -347,6 +374,23 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
       goal.monthlyContribution !== undefined ? goal.monthlyContribution.toString() : '150'
     );
     setGoalLinkedToBudget(goal.linkedToBudget !== false);
+    const matchedRule = goal.recurringRuleId
+      ? recurringRules.find((r) => r.id === goal.recurringRuleId)
+      : undefined;
+    if (matchedRule) {
+      setGoalRecurringMode('existing');
+      setGoalRecurringRuleId(matchedRule.id);
+    } else {
+      setGoalRecurringMode('none');
+      setGoalRecurringRuleId('');
+    }
+    setNewRuleMerchant(`${goal.name} Auto-Save`);
+    setNewRuleAmount(
+      goal.monthlyContribution !== undefined ? goal.monthlyContribution.toString() : '150'
+    );
+    setNewRuleFrequency('monthly');
+    setNewRuleStartDate('2026-10-29');
+    setNewRulePaymentMethod('Bank Transfer');
     setFormError(null);
     setIsGoalFormOpen(true);
   };
@@ -411,8 +455,48 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
       return;
     }
     const current = Math.max(0, parseFloat(goalCurrentAmount) || 0);
-    const monthlyContrib = Math.max(0, parseFloat(goalMonthlyContribution) || 0);
+    let monthlyContrib = Math.max(0, parseFloat(goalMonthlyContribution) || 0);
     const chosenTag = (goalTag.trim() || goalName.trim()).replace(/^#/, '');
+
+    let resolvedRecurringRuleId: string | undefined = undefined;
+    if (goalRecurringMode === 'existing') {
+      if (!goalRecurringRuleId) {
+        setFormError('Please select a recurring rule to link or choose None');
+        return;
+      }
+      resolvedRecurringRuleId = goalRecurringRuleId;
+      const matched = recurringRules.find((r) => r.id === goalRecurringRuleId);
+      if (matched && (!goalMonthlyContribution || monthlyContrib === 0)) {
+        monthlyContrib = getRecurringMonthlyEquivalent(matched);
+      }
+    } else if (goalRecurringMode === 'create') {
+      if (!onSaveRecurringRule) {
+        setFormError('Recurring rule creation is unavailable');
+        return;
+      }
+      const ruleAmt = parseFloat(newRuleAmount);
+      if (isNaN(ruleAmt) || ruleAmt <= 0) {
+        setFormError('Recurring contribution amount must be greater than zero');
+        return;
+      }
+      const ruleMerchant = newRuleMerchant.trim() || `${goalName.trim()} Contribution`;
+      const createdRule = onSaveRecurringRule({
+        merchant: ruleMerchant,
+        amount: Math.round(ruleAmt * 100) / 100,
+        category: goalCategory,
+        frequency: newRuleFrequency,
+        startDate: newRuleStartDate || '2026-10-29',
+        paymentMethod: newRulePaymentMethod,
+        isActive: true,
+        tags: [chosenTag],
+        notes: `Recurring contribution for ${goalName.trim()}`,
+        createdAt: new Date().toISOString().slice(0, 10),
+      });
+      if (createdRule) {
+        resolvedRecurringRuleId = createdRule.id;
+        monthlyContrib = getRecurringMonthlyEquivalent(createdRule);
+      }
+    }
 
     if (editingGoalId) {
       setSavingsGoals((prev) =>
@@ -429,6 +513,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
                 notes: goalNotes.trim() || undefined,
                 monthlyContribution: monthlyContrib,
                 linkedToBudget: goalLinkedToBudget,
+                recurringRuleId: resolvedRecurringRuleId,
               }
             : g
         )
@@ -446,6 +531,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
         createdAt: new Date().toISOString().slice(0, 10),
         monthlyContribution: monthlyContrib,
         linkedToBudget: goalLinkedToBudget,
+        recurringRuleId: resolvedRecurringRuleId,
       };
       setSavingsGoals((prev) => [...prev, newGoal]);
     }
@@ -454,6 +540,8 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
     setEditingGoalId(null);
     setGoalTag('');
     setIsTagUserEdited(false);
+    setGoalRecurringMode('none');
+    setGoalRecurringRuleId('');
     setFormError(null);
   };
 
@@ -1433,7 +1521,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
                   {/* Target Date */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Target Completion Date
+                      Savings Deadline (Target Date)
                     </label>
                     <input
                       type="date"
@@ -1455,6 +1543,170 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
                       onChange={(e) => setGoalNotes(e.target.value)}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
                     />
+                  </div>
+
+                  {/* Recurring Contribution Rule Link */}
+                  <div className="sm:col-span-2 p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Repeat className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          Recurring Contribution Rule
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGoalRecurringMode('none');
+                            setGoalRecurringRuleId('');
+                          }}
+                          className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                            goalRecurringMode === 'none'
+                              ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          None
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGoalRecurringMode('existing')}
+                          className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                            goalRecurringMode === 'existing'
+                              ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          Link Existing ({recurringRules.length})
+                        </button>
+                        {onSaveRecurringRule && (
+                          <button
+                            type="button"
+                            onClick={() => setGoalRecurringMode('create')}
+                            className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                              goalRecurringMode === 'create'
+                                ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-2xs'
+                                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            + Create Rule
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {goalRecurringMode === 'existing' && (
+                      <div>
+                        {recurringRules.length > 0 ? (
+                          <select
+                            aria-label="Select recurring contribution rule"
+                            value={goalRecurringRuleId}
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              setGoalRecurringRuleId(id);
+                              const rule = recurringRules.find((r) => r.id === id);
+                              if (rule) {
+                                setGoalMonthlyContribution(
+                                  String(getRecurringMonthlyEquivalent(rule))
+                                );
+                              }
+                            }}
+                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="">Choose a recurring rule...</option>
+                            {recurringRules.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.merchant} — {formatCurrency(r.amount, currency)}/{r.frequency} ({r.isActive ? 'Active' : 'Paused'})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <p className="text-[11px] text-slate-500">
+                            No existing recurring rules found. Switch to &ldquo;+ Create Rule&rdquo; to set up an automated transfer.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {goalRecurringMode === 'create' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Rule Description / Transfer Name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder={`${goalName || 'Goal'} Auto-Save`}
+                            value={newRuleMerchant}
+                            onChange={(e) => setNewRuleMerchant(e.target.value)}
+                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Contribution Amount
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-xs">
+                              {currencySymbol}
+                            </span>
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              value={newRuleAmount}
+                              onChange={(e) => setNewRuleAmount(e.target.value)}
+                              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg pl-6 pr-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Cadence
+                          </label>
+                          <select
+                            value={newRuleFrequency}
+                            onChange={(e) =>
+                              setNewRuleFrequency(e.target.value as 'daily' | 'weekly' | 'monthly')
+                            }
+                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="daily">Daily</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="monthly">Monthly</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Start Date
+                          </label>
+                          <input
+                            type="date"
+                            value={newRuleStartDate}
+                            onChange={(e) => setNewRuleStartDate(e.target.value)}
+                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Payment Method
+                          </label>
+                          <select
+                            value={newRulePaymentMethod}
+                            onChange={(e) => setNewRulePaymentMethod(e.target.value as PaymentMethod)}
+                            className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            {PAYMENT_METHODS.map((pm) => (
+                              <option key={pm} value={pm}>
+                                {pm}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1556,9 +1808,24 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
                             {goal.targetDate && (
                               <>
                                 <span aria-hidden="true">&middot;</span>
-                                <span className="font-mono tabular-nums">Target {goal.targetDate}</span>
+                                <span className="font-mono tabular-nums">Deadline {goal.targetDate}</span>
                               </>
                             )}
+                            {(() => {
+                              const linkedRule = goal.recurringRuleId
+                                ? recurringRules.find((r) => r.id === goal.recurringRuleId)
+                                : undefined;
+                              if (!linkedRule) return null;
+                              return (
+                                <>
+                                  <span aria-hidden="true">&middot;</span>
+                                  <span className="inline-flex items-center gap-1 font-mono text-emerald-700 dark:text-emerald-300">
+                                    <Repeat className="w-3 h-3" />
+                                    {linkedRule.merchant} ({formatCurrency(linkedRule.amount, currency)}/{linkedRule.frequency})
+                                  </span>
+                                </>
+                              );
+                            })()}
                           </div>
                           {goal.notes && (
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
