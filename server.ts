@@ -26,9 +26,44 @@ const ai = new GoogleGenAI({
   },
 });
 
+async function generateContentWithRetry(
+  params: Parameters<typeof ai.models.generateContent>[0],
+  maxAttempts = 3
+) {
+  let lastError: any;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (err: any) {
+      lastError = err;
+      const status = Number(err?.status) || 0;
+      const msg = String(err?.message || err || '');
+      const isTransient =
+        status === 503 ||
+        status === 429 ||
+        msg.includes('503') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand');
+      if (!isTransient || attempt === maxAttempts) {
+        throw err;
+      }
+      const delayMs = 700 * Math.pow(2, attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
+}
+
 // Insights Analysis Endpoint
 app.post('/api/analyze-insights', async (req, res) => {
   try {
+    if (!apiKey) {
+      return res.status(503).json({
+        error:
+          'Gemini API key is not configured. Please check or set your API key in Settings > Secrets.',
+      });
+    }
+
     const { expenses, budgetSettings, monthSummary, selectedMonth } = req.body;
 
     if (!expenses || !Array.isArray(expenses)) {
@@ -37,22 +72,28 @@ app.post('/api/analyze-insights', async (req, res) => {
 
     // Filter relevant expenses for analysis (selected month and recent)
     const monthExpenses = expenses.filter((e: any) =>
-      selectedMonth ? e.date.startsWith(selectedMonth) : true
+      selectedMonth && typeof e?.date === 'string' ? e.date.startsWith(selectedMonth) : true
     );
 
     // Summary calculations for context
-    const totalSpent = monthExpenses.reduce((sum: number, e: any) => sum + (e.amount || 0), 0);
+    const totalSpent = monthExpenses.reduce(
+      (sum: number, e: any) => sum + (Number(e?.amount) || 0),
+      0
+    );
     const catMap: Record<string, number> = {};
     const merchantMap: Record<string, number> = {};
 
     monthExpenses.forEach((e: any) => {
-      catMap[e.category] = (catMap[e.category] || 0) + e.amount;
-      merchantMap[e.merchant] = (merchantMap[e.merchant] || 0) + e.amount;
+      const amt = Number(e?.amount) || 0;
+      const cat = e?.category || 'Miscellaneous';
+      const merchant = e?.merchant || 'Unknown';
+      catMap[cat] = (catMap[cat] || 0) + amt;
+      merchantMap[merchant] = (merchantMap[merchant] || 0) + amt;
     });
 
     const currency = budgetSettings?.currency || 'USD';
-    const monthlyBudget = budgetSettings?.monthlyBudget || 3800;
-    const dailyTarget = budgetSettings?.dailyTarget || 120;
+    const monthlyBudget = Number(budgetSettings?.monthlyBudget) || 3800;
+    const dailyTarget = Number(budgetSettings?.dailyTarget) || 120;
 
     const promptContext = `
 You are a senior personal finance strategist and financial coach.
@@ -61,24 +102,42 @@ Analyze the following expense data for ${selectedMonth || 'current period'}:
 - Total Spent: ${currency} ${totalSpent.toFixed(2)}
 - Monthly Budget Limit: ${currency} ${monthlyBudget}
 - Daily Spending Target: ${currency} ${dailyTarget}
-- Projected Month Total: ${currency} ${(monthSummary?.projectedTotal || totalSpent).toFixed(2)}
+- Projected Month Total: ${currency} ${(Number(monthSummary?.projectedTotal) || totalSpent).toFixed(2)}
 - Spending by Category:
-${Object.entries(catMap)
-  .map(([cat, amt]) => `  * ${cat}: ${currency} ${amt.toFixed(2)} (${totalSpent > 0 ? ((amt / totalSpent) * 100).toFixed(1) : 0}%) [Cap: ${budgetSettings?.categoryBudgets?.[cat] ? `${currency} ${budgetSettings.categoryBudgets[cat]}` : 'none'}]`)
-  .join('\n')}
+${
+  Object.entries(catMap).length > 0
+    ? Object.entries(catMap)
+        .map(
+          ([cat, amt]) =>
+            `  * ${cat}: ${currency} ${amt.toFixed(2)} (${totalSpent > 0 ? ((amt / totalSpent) * 100).toFixed(1) : 0}%) [Cap: ${budgetSettings?.categoryBudgets?.[cat] ? `${currency} ${budgetSettings.categoryBudgets[cat]}` : 'none'}]`
+        )
+        .join('\n')
+    : '  * No expenses recorded for this period yet.'
+}
 
 - Top 6 Merchants by Spend:
-${Object.entries(merchantMap)
-  .sort((a, b) => b[1] - a[1])
-  .slice(0, 6)
-  .map(([m, amt]) => `  * ${m}: ${currency} ${amt.toFixed(2)}`)
-  .join('\n')}
+${
+  Object.entries(merchantMap).length > 0
+    ? Object.entries(merchantMap)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([m, amt]) => `  * ${m}: ${currency} ${amt.toFixed(2)}`)
+        .join('\n')
+    : '  * None'
+}
 
 - Detailed Recent Transactions Sample (up to 15):
-${monthExpenses
-  .slice(0, 15)
-  .map((e: any) => `  * ${e.date}: ${e.merchant} (${e.category}) - ${currency} ${e.amount.toFixed(2)} [${e.paymentMethod}]${e.isRecurring ? ' [Recurring]' : ''}`)
-  .join('\n')}
+${
+  monthExpenses.length > 0
+    ? monthExpenses
+        .slice(0, 15)
+        .map(
+          (e: any) =>
+            `  * ${e?.date || 'N/A'}: ${e?.merchant || 'Unknown'} (${e?.category || 'Miscellaneous'}) - ${currency} ${(Number(e?.amount) || 0).toFixed(2)} [${e?.paymentMethod || 'Unknown'}]${e?.isRecurring ? ' [Recurring]' : ''}`
+        )
+        .join('\n')
+    : '  * None'
+}
 
 Provide an actionable, realistic financial diagnostic with:
 1. Overall Health: Score from 0 to 100, status ('Healthy' | 'Moderate' | 'Needs Attention'), punchy headline, and a concise summary.
@@ -89,93 +148,9 @@ Provide an actionable, realistic financial diagnostic with:
 Return strictly structured JSON.
 `;
 
-    if (!apiKey) {
-      // Fallback mock diagnostic if API key is not present
-      const fallbackScore = Math.max(
-        20,
-        Math.min(95, Math.round(100 - (totalSpent / monthlyBudget) * 50))
-      );
-      return res.json({
-        overallHealth: {
-          score: fallbackScore,
-          status: fallbackScore > 75 ? 'Healthy' : fallbackScore > 50 ? 'Moderate' : 'Needs Attention',
-          headline: `Pacing ${totalSpent > monthlyBudget * 0.8 ? 'tightly against' : 'comfortably within'} your monthly budget limit`,
-          summary: `You have spent ${currency} ${totalSpent.toFixed(2)} of your ${currency} ${monthlyBudget} monthly budget. Your discretionary spend in dining and groceries accounts for the majority of variable burn.`,
-        },
-        keyFindings: [
-          {
-            title: 'Dining & Food Run-Rate',
-            impact: catMap['Dining & Drinks'] > 300 ? 'warning' : 'neutral',
-            category: 'Dining & Drinks',
-            observation: `Food and social dining represent ${totalSpent > 0 ? (((catMap['Dining & Drinks'] || 0) / totalSpent) * 100).toFixed(0) : 0}% of all expenditures this month.`,
-            metric: `${currency} ${(catMap['Dining & Drinks'] || 0).toFixed(2)}`,
-          },
-          {
-            title: 'Fixed Recurring Baseline',
-            impact: 'positive',
-            category: 'Housing & Utilities',
-            observation: 'Essential fixed commitments (rent, fiber internet, electricity) are structured predictably without surprise spikes.',
-            metric: 'Stable monthly cadence',
-          },
-          {
-            title: 'Daily Spend Velocity',
-            impact: 'neutral',
-            observation: `Spending is concentrated around mid-month shopping and social weekend dining, with several zero-spend days demonstrating discipline.`,
-            metric: `${currency} ${dailyTarget}/day target`,
-          },
-        ],
-        actionableTips: [
-          {
-            title: 'Consolidate Mid-Week Coffee & Takeout',
-            category: 'Dining & Drinks',
-            potentialSavings: `${currency} 60 - 90/mo`,
-            priority: 'medium',
-            recommendation: 'Batch morning coffee preparation at home twice per week to buffer dining out with friends on weekends.',
-            actionStep: 'Set a weekly Dining & Drinks sub-allowance of 3 outside lunches.',
-          },
-          {
-            title: 'Audit Recurring Subscriptions',
-            category: 'Subscriptions',
-            potentialSavings: `${currency} 25/mo`,
-            priority: 'low',
-            recommendation: 'Review cloud backup and media services for bundled family plans or redundant tiers.',
-            actionStep: 'Audit active digital wallet auto-renewals in billing settings.',
-          },
-          {
-            title: 'Implement Smart Buffer for Grocery Shopping',
-            category: 'Groceries',
-            potentialSavings: `${currency} 75/mo`,
-            priority: 'high',
-            recommendation: 'Combine bulk pantry staples with local produce runs rather than split high-frequency premium grocery store trips.',
-            actionStep: 'Plan 2 core weekly grocery runs instead of 4 impromptu visits.',
-          },
-        ],
-        spendingPatterns: {
-          weekdayVsWeekend: 'Weekend spend averages 1.8x higher than weekdays due to social events and dining.',
-          peakSpendingDays: 'Highest transaction velocity occurs on Fridays and Saturdays.',
-          recurringCommitmentsNote: 'Recurring subscriptions and utilities represent predictable baseline overhead.',
-          topCategoryTrend: 'Housing remains the largest single outlay, followed by variable nutrition and dining.',
-        },
-        budgetAdjustmentSuggestions: [
-          {
-            category: 'Dining & Drinks',
-            currentSpending: `${currency} ${(catMap['Dining & Drinks'] || 0).toFixed(2)}`,
-            suggestedBudget: `${currency} 400.00`,
-            rationale: 'Reallocating 10% of social dining into emergency reserve while preserving weekend leisure.',
-          },
-          {
-            category: 'Shopping',
-            currentSpending: `${currency} ${(catMap['Shopping'] || 0).toFixed(2)}`,
-            suggestedBudget: `${currency} 250.00`,
-            rationale: 'Seasonal autumn wardrobe purchases can be capped to preserve holiday liquidity.',
-          },
-        ],
-      });
-    }
-
-    // Call Gemini 3.8 Flash
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+    // Call Gemini 4 Hydrogen with transient backoff retry
+    const response = await generateContentWithRetry({
+      model: 'gemini-4-hydrogen',
       contents: promptContext,
       config: {
         systemInstruction:
@@ -251,14 +226,48 @@ Return strictly structured JSON.
       },
     });
 
-    const responseText = response.text || '{}';
+    const responseText = (response.text ?? '{}')
+      .trim()
+      .replace(/^```json\s*/i, '')
+      .replace(/```\s*$/, '')
+      .trim();
     const parsed = JSON.parse(responseText);
     res.json(parsed);
   } catch (error: any) {
     console.error('Error in /api/analyze-insights:', error);
+    const status = Number(error?.status) || 500;
+    const rawMsg = error?.message || String(error);
+
+    if (
+      status === 400 ||
+      status === 403 ||
+      rawMsg.includes('API_KEY_INVALID') ||
+      rawMsg.includes('PERMISSION_DENIED')
+    ) {
+      return res.status(status).json({
+        error:
+          'Unable to authenticate with Gemini API. Please verify your API key in Settings > Secrets.',
+        details: rawMsg,
+      });
+    }
+
+    if (status === 429 || rawMsg.includes('RESOURCE_EXHAUSTED')) {
+      return res.status(429).json({
+        error: 'Gemini API rate limit or quota reached. Please wait a moment and try again.',
+        details: rawMsg,
+      });
+    }
+
+    if (status === 503 || rawMsg.includes('UNAVAILABLE') || rawMsg.includes('503')) {
+      return res.status(503).json({
+        error: 'AI analysis service is temporarily experiencing high demand. Please retry in a moment.',
+        details: rawMsg,
+      });
+    }
+
     res.status(500).json({
       error: 'Failed to analyze spending patterns',
-      details: error.message || String(error),
+      details: rawMsg,
     });
   }
 });
@@ -420,7 +429,7 @@ INSTRUCTIONS:
 5. Ensure recommendedMonthlyBudget aligns coherently with the sum of suggested category caps and the user's goal savings target.
 `;
 
-    const response = await ai.models.generateContent({
+    const response = await generateContentWithRetry({
       model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
@@ -560,6 +569,13 @@ INSTRUCTIONS:
     if (status === 429 || rawMsg.includes('RESOURCE_EXHAUSTED')) {
       return res.status(429).json({
         error: 'Gemini API rate limit or quota reached. Please wait a moment and try again.',
+        details: rawMsg,
+      });
+    }
+
+    if (status === 503 || rawMsg.includes('UNAVAILABLE') || rawMsg.includes('503')) {
+      return res.status(503).json({
+        error: 'AI budgeting assistant is temporarily experiencing high demand. Please retry in a moment.',
         details: rawMsg,
       });
     }

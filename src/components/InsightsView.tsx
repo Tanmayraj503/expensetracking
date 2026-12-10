@@ -47,7 +47,7 @@ import {
   ComposedChart,
   ReferenceLine,
 } from 'recharts';
-import { Expense, BudgetSettings, MonthSummary, EndOfMonthProjection, CategoryProjection, ExpenseCategory } from '../types';
+import { Expense, BudgetSettings, MonthSummary, EndOfMonthProjection, CategoryProjection, ExpenseCategory, RecurringRule } from '../types';
 import {
   formatCurrency,
   formatMonthYear,
@@ -59,6 +59,7 @@ import {
   CURRENCY_SYMBOLS,
 } from '../utils/formatters';
 import { CATEGORY_COLORS, CATEGORIES } from '../data/sampleExpenses';
+import { AnnualSpendingHeatmap } from './AnnualSpendingHeatmap';
 
 interface FinancialInsight {
   overallHealth: {
@@ -101,8 +102,9 @@ interface InsightsViewProps {
   budgetSettings: BudgetSettings;
   selectedYearMonth: string;
   onSelectYearMonth: (ym: string) => void;
-  onOpenBudgetModal: () => void;
+  onOpenBudgetModal: (tab?: 'budget' | 'goals' | 'assistant') => void;
   theme?: 'dark' | 'light';
+  recurringRules?: RecurringRule[];
 }
 
 // Accessible high-contrast color palette for common and custom labels
@@ -200,7 +202,13 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       });
 
       if (!response.ok) {
-        throw new Error(`Server returned error: ${response.statusText}`);
+        const errPayload = await response.json().catch(() => null);
+        const serverMsg =
+          errPayload?.error ||
+          errPayload?.details ||
+          response.statusText ||
+          `HTTP ${response.status}`;
+        throw new Error(serverMsg);
       }
 
       const data: FinancialInsight = await response.json();
@@ -1979,6 +1987,17 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       </div>
 
       {/* ---------------------------------------------------------------------- */}
+      {/* ANNUAL GITHUB-STYLE DAILY SPENDING HEATMAP                             */}
+      {/* ---------------------------------------------------------------------- */}
+      <AnnualSpendingHeatmap
+        expenses={expenses}
+        selectedYearMonth={selectedYearMonth}
+        currency={currency}
+        dailyTarget={budgetSettings.dailyTarget}
+        onSelectYearMonth={onSelectYearMonth}
+      />
+
+      {/* ---------------------------------------------------------------------- */}
       {/* MONTH-OVER-MONTH (MoM) SPENDING COMPARISON                             */}
       {/* ---------------------------------------------------------------------- */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
@@ -2374,7 +2393,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
 
             <button
               type="button"
-              onClick={onOpenBudgetModal}
+              onClick={() => onOpenBudgetModal('budget')}
               className="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
             >
               <Sliders className="w-3.5 h-3.5" />
@@ -2480,7 +2499,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     </p>
                     <button
                       type="button"
-                      onClick={onOpenBudgetModal}
+                      onClick={() => onOpenBudgetModal('budget')}
                       className="px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors"
                     >
                       Configure Category Limits
@@ -2545,7 +2564,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       {item.status === 'unbudgeted' && (
                         <button
                           type="button"
-                          onClick={onOpenBudgetModal}
+                          onClick={() => onOpenBudgetModal('budget')}
                           className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline shrink-0"
                         >
                           + Set Limit
@@ -4186,7 +4205,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                 </h4>
                 <button
                   type="button"
-                  onClick={onOpenBudgetModal}
+                  onClick={() => onOpenBudgetModal('budget')}
                   className="text-xs text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 font-medium"
                 >
                   Adjust in Settings
