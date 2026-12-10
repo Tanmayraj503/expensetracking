@@ -190,10 +190,11 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
     setIsLoading(true);
     setError(null);
 
-    try {
+    const requestAnalysis = async (): Promise<FinancialInsight> => {
       const response = await fetch('/api/analyze-insights', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({
           expenses,
           budgetSettings,
@@ -201,17 +202,47 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
         }),
       });
 
+      const rawBody = await response.text();
+      let parsed: any = null;
+      try {
+        parsed = rawBody ? JSON.parse(rawBody) : null;
+      } catch {
+        parsed = null;
+      }
+
       if (!response.ok) {
-        const errPayload = await response.json().catch(() => null);
         const serverMsg =
-          errPayload?.error ||
-          errPayload?.details ||
+          parsed?.error ||
+          parsed?.details ||
           response.statusText ||
-          `HTTP ${response.status}`;
+          `Server returned HTTP ${response.status}`;
         throw new Error(serverMsg);
       }
 
-      const data: FinancialInsight = await response.json();
+      if (!parsed || typeof parsed !== 'object') {
+        const trimmed = rawBody.trim().toLowerCase();
+        if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+          throw new Error('NON_JSON_HTML_RESPONSE');
+        }
+        throw new Error('Received an invalid response format from the analysis service.');
+      }
+
+      return parsed as FinancialInsight;
+    };
+
+    try {
+      let data: FinancialInsight;
+      try {
+        data = await requestAnalysis();
+      } catch (firstErr: any) {
+        if (firstErr?.message === 'NON_JSON_HTML_RESPONSE') {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          data = await requestAnalysis();
+        } else {
+          throw firstErr;
+        }
+      }
+
       setInsights(data);
       setLastAnalyzedAt(
         new Date().toLocaleTimeString('en-US', {
@@ -221,7 +252,11 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       );
     } catch (err: any) {
       console.error('Failed to analyze insights:', err);
-      setError(err.message || 'Unable to analyze financial insights right now.');
+      const message =
+        err?.message === 'NON_JSON_HTML_RESPONSE'
+          ? 'The analysis service is still warming up or returned an HTML page instead of JSON. Please click Retry.'
+          : err?.message || 'Unable to analyze financial insights right now.';
+      setError(message);
     } finally {
       setIsLoading(false);
     }

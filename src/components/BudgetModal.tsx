@@ -598,6 +598,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
       const res = await fetch('/api/budget-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({
           expenses,
           budgetSettings: {
@@ -613,9 +614,24 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
       if (!res.ok) {
-        throw new Error(data?.error || 'Unable to generate AI budget recommendations.');
+        throw new Error(
+          data?.error ||
+            data?.details ||
+            res.statusText ||
+            `Unable to generate AI budget recommendations (HTTP ${res.status}).`
+        );
+      }
+      if (!data || typeof data !== 'object') {
+        throw new Error('Budget assistant returned an unexpected response format. Please retry.');
       }
 
       setAiPlan(data as AiBudgetPlan);

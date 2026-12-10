@@ -1,6 +1,6 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -153,6 +153,7 @@ Return strictly structured JSON.
       model: 'gemini-4-hydrogen',
       contents: promptContext,
       config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         systemInstruction:
           'You are a certified financial planner and data analyst. Provide deep, non-generic, specific financial intelligence based on numerical expense logs. Output strict JSON matching the schema.',
         responseMimeType: 'application/json',
@@ -433,6 +434,7 @@ INSTRUCTIONS:
       model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         systemInstruction:
           'You are a pragmatic certified financial planner. Output strict, well-calibrated JSON matching the responseSchema. Never invent non-existent category names.',
         responseMimeType: 'application/json',
@@ -586,6 +588,28 @@ INSTRUCTIONS:
     });
   }
 });
+
+// Ensure unmatched /api/* requests and body-parser errors always return JSON, never HTML
+app.all('/api/*', (req, res) => {
+  res.status(404).json({
+    error: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+app.use(
+  '/api',
+  (
+    err: any,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const status = Number(err?.status || err?.statusCode) || 500;
+    res.status(status).json({
+      error: err?.message || 'Unexpected API server error',
+    });
+  }
+);
 
 // Vite dev middleware or production static serving
 async function startServer() {
