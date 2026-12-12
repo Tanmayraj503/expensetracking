@@ -15,10 +15,11 @@ import {
   Sun,
   Moon,
   FileDown,
+  Target,
 } from 'lucide-react';
-import { BudgetSettings, RecurringRule } from '../types';
+import { BudgetSettings } from '../types';
 
-export type AppTab = 'daily' | 'monthly' | 'ledger' | 'recurring' | 'insights';
+export type AppTab = 'daily' | 'monthly' | 'ledger' | 'recurring' | 'goals' | 'insights';
 
 interface SidebarProps {
   currentTab: AppTab;
@@ -80,6 +81,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       description: 'Daily, weekly & monthly repeats',
       icon: Repeat,
       badge: activeRecurringRulesCount > 0 ? activeRecurringRulesCount : undefined,
+    },
+    {
+      id: 'goals' as AppTab,
+      label: 'Savings Goals',
+      description: 'Targets, fund allocations & milestones',
+      icon: Target,
+      badge:
+        budgetSettings.savingsGoals && budgetSettings.savingsGoals.length > 0
+          ? budgetSettings.savingsGoals.length
+          : undefined,
     },
     {
       id: 'insights' as AppTab,

@@ -36,6 +36,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['3'], description: 'Switch to Expense Ledger view' },
       { keys: ['4'], description: 'Switch to Recurring Schedules' },
       { keys: ['5'], description: 'Switch to AI Insights' },
+      { keys: ['6'], description: 'Switch to Savings Goals tracker' },
       { keys: ['['], description: 'Collapse / expand sidebar' },
     ],
   },

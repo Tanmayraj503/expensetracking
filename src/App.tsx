@@ -5,6 +5,7 @@ import { DailyTracker } from './components/DailyTracker';
 import { MonthlyTracker } from './components/MonthlyTracker';
 import { ExpenseList } from './components/ExpenseList';
 import { RecurringView } from './components/RecurringView';
+import { SavingsGoalsTracker } from './components/SavingsGoalsTracker';
 import { InsightsView } from './components/InsightsView';
 import { ExpenseModal } from './components/ExpenseModal';
 import { BudgetModal } from './components/BudgetModal';
@@ -557,7 +558,7 @@ export default function App() {
                 <span className="font-semibold text-emerald-700 dark:text-emerald-400">Global Search Active:</span>{' '}
                 Filtered by <span className="font-semibold font-mono bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-700">"{globalSearchQuery}"</span> &bull; Showing{' '}
                 <span className="font-bold font-mono text-emerald-700 dark:text-emerald-400">{filteredExpenses.length}</span> of{' '}
-                <span className="font-mono text-slate-500">{expenses.length}</span> expenses in {currentTab === 'daily' ? 'Daily Tracker' : currentTab === 'monthly' ? 'Monthly Tracker' : currentTab === 'ledger' ? 'Ledger' : currentTab === 'insights' ? 'Insights' : currentTab}
+                <span className="font-mono text-slate-500">{expenses.length}</span> expenses in {currentTab === 'daily' ? 'Daily Tracker' : currentTab === 'monthly' ? 'Monthly Tracker' : currentTab === 'ledger' ? 'Ledger' : currentTab === 'goals' ? 'Savings Goals' : currentTab === 'insights' ? 'Insights' : currentTab}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -635,6 +636,18 @@ export default function App() {
               onTriggerGenerate={handleManualTriggerRecurring}
               budgetSettings={budgetSettings}
               availableTags={availableTags}
+            />
+          )}
+
+          {currentTab === 'goals' && (
+            <SavingsGoalsTracker
+              expenses={expenses}
+              budgetSettings={budgetSettings}
+              onUpdateBudgetSettings={updateBudgetSettings}
+              selectedYearMonth={selectedYearMonth}
+              recurringRules={recurringRules}
+              onSaveRecurringRule={handleSaveRecurringRule}
+              theme={theme}
             />
           )}
 
