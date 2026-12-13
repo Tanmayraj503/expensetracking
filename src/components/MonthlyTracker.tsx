@@ -23,6 +23,8 @@ import {
   FileDown,
   Sliders,
   Repeat,
+  ArrowLeftRight,
+  Minus,
 } from 'lucide-react';
 import {
   PieChart as RechartsPieChart,
@@ -30,6 +32,11 @@ import {
   Cell,
   ResponsiveContainer,
   Tooltip as RechartsTooltip,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
 } from 'recharts';
 import { Expense, BudgetSettings, MonthSummary, SavingsGoal, EndOfMonthProjection, ExpenseCategory, RecurringRule } from '../types';
 import {
@@ -77,6 +84,7 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
   } | null>(null);
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [categoryLimitFilter, setCategoryLimitFilter] = useState<'all' | 'capped' | 'attention'>('all');
+  const [momShiftFilter, setMomShiftFilter] = useState<'all' | 'up' | 'down'>('all');
 
   const currency = budgetSettings.currency;
   const monthSummary = calculateMonthSummary(expenses, selectedYearMonth, budgetSettings);
@@ -299,6 +307,137 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
       prev: prevVal,
     });
   }
+
+  // Month-over-Month (MoM) Comparison Metrics & Category Shifts
+  const momComparison = useMemo(() => {
+    const currentTotal =
+      Math.round(monthExpenses.reduce((sum, e) => sum + e.amount, 0) * 100) / 100;
+    const prevTotal =
+      Math.round(prevMonthExpenses.reduce((sum, e) => sum + e.amount, 0) * 100) / 100;
+    const absoluteDelta = Math.round((currentTotal - prevTotal) * 100) / 100;
+
+    const percentChange =
+      prevTotal > 0 ? ((currentTotal - prevTotal) / prevTotal) * 100 : null;
+
+    const direction: 'up' | 'down' | 'flat' | 'no-baseline' =
+      prevTotal === 0 && currentTotal > 0
+        ? 'no-baseline'
+        : Math.abs(absoluteDelta) < 0.01
+        ? 'flat'
+        : absoluteDelta > 0
+        ? 'up'
+        : 'down';
+
+    const currentTxCount = monthExpenses.length;
+    const prevTxCount = prevMonthExpenses.length;
+    const currentAvgTx = currentTxCount > 0 ? currentTotal / currentTxCount : 0;
+    const prevAvgTx = prevTxCount > 0 ? prevTotal / prevTxCount : 0;
+
+    // Same-period Month-to-Date pace comparison when viewing an active partial month
+    const paceDays =
+      monthSummary.daysElapsed > 0 && monthSummary.daysElapsed < daysInMonth
+        ? monthSummary.daysElapsed
+        : daysInMonth;
+    const isPartialMonth = paceDays < daysInMonth;
+
+    const mtdCurrent =
+      Math.round(
+        monthExpenses
+          .filter((e) => parseInt(e.date.split('-')[2], 10) <= paceDays)
+          .reduce((sum, e) => sum + e.amount, 0) * 100
+      ) / 100;
+    const mtdPrev =
+      Math.round(
+        prevMonthExpenses
+          .filter((e) => parseInt(e.date.split('-')[2], 10) <= paceDays)
+          .reduce((sum, e) => sum + e.amount, 0) * 100
+      ) / 100;
+    const mtdDelta = Math.round((mtdCurrent - mtdPrev) * 100) / 100;
+    const mtdPercentChange = mtdPrev > 0 ? ((mtdCurrent - mtdPrev) / mtdPrev) * 100 : null;
+
+    // Category-level shifts
+    const curCatMap = new Map<ExpenseCategory, number>();
+    const prevCatMap = new Map<ExpenseCategory, number>();
+    monthExpenses.forEach((e) => {
+      curCatMap.set(e.category, (curCatMap.get(e.category) || 0) + e.amount);
+    });
+    prevMonthExpenses.forEach((e) => {
+      prevCatMap.set(e.category, (prevCatMap.get(e.category) || 0) + e.amount);
+    });
+
+    const categoryShifts = CATEGORIES.map((category) => {
+      const currentAmount = Math.round((curCatMap.get(category) || 0) * 100) / 100;
+      const prevAmount = Math.round((prevCatMap.get(category) || 0) * 100) / 100;
+      const delta = Math.round((currentAmount - prevAmount) * 100) / 100;
+      const pctChange = prevAmount > 0 ? ((currentAmount - prevAmount) / prevAmount) * 100 : null;
+      const shortName =
+        category === 'Dining & Drinks'
+          ? 'Dining'
+          : category === 'Health & Fitness'
+          ? 'Health'
+          : category === 'Transportation'
+          ? 'Transit'
+          : category === 'Subscriptions'
+          ? 'Subs'
+          : category === 'Miscellaneous'
+          ? 'Misc'
+          : category === 'Entertainment'
+          ? 'Entertain'
+          : category;
+
+      return {
+        category,
+        shortName,
+        color: CATEGORY_COLORS[category]?.bar || '#64748b',
+        currentAmount,
+        prevAmount,
+        delta,
+        pctChange,
+      };
+    })
+      .filter((row) => row.currentAmount > 0 || row.prevAmount > 0)
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+
+    const chartData = [...categoryShifts]
+      .sort((a, b) => Math.max(b.currentAmount, b.prevAmount) - Math.max(a.currentAmount, a.prevAmount))
+      .slice(0, 7);
+
+    const prevDaysInMonth = getDaysInMonth(prevYearMonth);
+    const currentDailyAvg =
+      monthSummary.daysElapsed > 0 ? currentTotal / monthSummary.daysElapsed : 0;
+    const prevDailyAvg = prevDaysInMonth > 0 ? prevTotal / prevDaysInMonth : 0;
+
+    return {
+      currentLabel: formatMonthYear(selectedYearMonth),
+      prevLabel: formatMonthYear(prevYearMonth),
+      currentTotal,
+      prevTotal,
+      absoluteDelta,
+      percentChange,
+      direction,
+      currentTxCount,
+      prevTxCount,
+      currentAvgTx,
+      prevAvgTx,
+      paceDays,
+      isPartialMonth,
+      mtdCurrent,
+      mtdPrev,
+      mtdDelta,
+      mtdPercentChange,
+      currentDailyAvg,
+      prevDailyAvg,
+      categoryShifts,
+      chartData,
+    };
+  }, [
+    monthExpenses,
+    prevMonthExpenses,
+    selectedYearMonth,
+    prevYearMonth,
+    monthSummary.daysElapsed,
+    daysInMonth,
+  ]);
 
   // SVG Chart Dimensions
   const svgWidth = 700;
@@ -588,6 +727,382 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
             Prev month total: {formatCurrency(monthSummary.previousMonthSpend, currency)}
           </div>
         </div>
+      </div>
+
+      {/* Month-over-Month Spending Comparison Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 text-emerald-600 dark:text-emerald-400">
+              <ArrowLeftRight className="w-5 h-5 stroke-[2]" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Month-over-Month Spending Comparison
+                </h3>
+                <span className="text-xs text-slate-400" aria-hidden="true">
+                  &middot;
+                </span>
+                <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
+                  {momComparison.currentLabel} vs {momComparison.prevLabel}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Compare total expenditure, same-period pace, and category-level shifts against the previous month
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onSelectYearMonth(prevYearMonth)}
+            className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto"
+          >
+            Inspect {momComparison.prevLabel} &rarr;
+          </button>
+        </div>
+
+        {/* 4-Column Comparison Summary Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              {momComparison.currentLabel}
+            </span>
+            <span className="text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white block">
+              {formatCurrency(momComparison.currentTotal, currency)}
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 block">
+              {momComparison.currentTxCount} {momComparison.currentTxCount === 1 ? 'tx' : 'txs'} &middot;{' '}
+              {formatCurrency(momComparison.currentAvgTx, currency)} avg
+            </span>
+          </div>
+
+          <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              {momComparison.prevLabel}
+            </span>
+            <span className="text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white block">
+              {formatCurrency(momComparison.prevTotal, currency)}
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 block">
+              {momComparison.prevTxCount} {momComparison.prevTxCount === 1 ? 'tx' : 'txs'} &middot;{' '}
+              {formatCurrency(momComparison.prevAvgTx, currency)} avg
+            </span>
+          </div>
+
+          <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              Net Spending Variance
+            </span>
+            <div className="flex items-center gap-1.5">
+              {momComparison.direction === 'down' ? (
+                <TrendingDown className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              ) : momComparison.direction === 'up' ? (
+                <TrendingUp className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              ) : (
+                <Minus className="w-4 h-4 text-slate-500 shrink-0" />
+              )}
+              <span
+                className={`text-xl font-bold font-mono tabular-nums ${
+                  momComparison.direction === 'down'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : momComparison.direction === 'up'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-slate-900 dark:text-white'
+                }`}
+              >
+                {momComparison.percentChange !== null
+                  ? `${momComparison.percentChange > 0 ? '+' : ''}${momComparison.percentChange.toFixed(1)}%`
+                  : momComparison.direction === 'no-baseline'
+                  ? 'New'
+                  : '0.0%'}
+              </span>
+            </div>
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 block">
+              {momComparison.direction === 'no-baseline'
+                ? `No spend recorded in ${momComparison.prevLabel}`
+                : `${momComparison.absoluteDelta > 0 ? '+' : momComparison.absoluteDelta < 0 ? '-' : ''}${formatCurrency(Math.abs(momComparison.absoluteDelta), currency)} (${
+                    momComparison.direction === 'down'
+                      ? 'less spent'
+                      : momComparison.direction === 'up'
+                      ? 'more spent'
+                      : 'unchanged'
+                  })`}
+            </span>
+          </div>
+
+          <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 rounded-xl space-y-1">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+              {momComparison.isPartialMonth
+                ? `Same-Day Pace (Days 1–${momComparison.paceDays})`
+                : 'Daily Average Comparison'}
+            </span>
+            {momComparison.isPartialMonth ? (
+              <>
+                <span
+                  className={`text-xl font-bold font-mono tabular-nums block ${
+                    momComparison.mtdPercentChange === null
+                      ? 'text-slate-950 dark:text-white'
+                      : momComparison.mtdPercentChange <= 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {momComparison.mtdPercentChange !== null
+                    ? `${momComparison.mtdPercentChange > 0 ? '+' : ''}${momComparison.mtdPercentChange.toFixed(1)}%`
+                    : formatCurrency(momComparison.mtdCurrent, currency)}
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 block">
+                  {formatCurrency(momComparison.mtdCurrent, currency)} vs{' '}
+                  {formatCurrency(momComparison.mtdPrev, currency)}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-xl font-bold font-mono tabular-nums text-slate-950 dark:text-white block">
+                  {formatCurrency(momComparison.currentDailyAvg, currency)}
+                  <span className="text-xs font-normal text-slate-500">/day</span>
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 block">
+                  Prev avg: {formatCurrency(momComparison.prevDailyAvg, currency)}/day
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Grouped Bar Chart + Category Shift Breakdown */}
+        {momComparison.categoryShifts.length > 0 ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-1">
+            {/* Grouped Bar Chart */}
+            <div className="lg:col-span-7 flex flex-col">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Category Spend Comparison
+                </span>
+                <div className="flex items-center gap-4 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-slate-400 dark:bg-slate-600 inline-block" />
+                    <span>{momComparison.prevLabel}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 font-medium">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" />
+                    <span>{momComparison.currentLabel}</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-full h-56 select-none">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={momComparison.chartData}
+                    margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                    barGap={4}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="shortName"
+                      stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                      fontSize={10}
+                      tickLine={false}
+                      axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                    />
+                    <YAxis
+                      stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                      fontSize={10}
+                      tickLine={false}
+                      axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                      tickFormatter={(val) => {
+                        const sym = CURRENCY_SYMBOLS[currency] || '$';
+                        return val >= 1000 ? `${sym}${(val / 1000).toFixed(1)}k` : `${sym}${val}`;
+                      }}
+                      width={52}
+                    />
+                    <RechartsTooltip
+                      cursor={{
+                        fill:
+                          theme === 'light'
+                            ? 'rgba(148,163,184,0.1)'
+                            : 'rgba(148,163,184,0.08)',
+                      }}
+                      content={({ active, payload }) => {
+                        if (active && payload && payload.length) {
+                          const row = payload[0]?.payload;
+                          if (!row) return null;
+                          return (
+                            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 rounded-xl shadow-xl text-xs font-mono space-y-1.5 min-w-[200px]">
+                              <div className="font-sans font-bold text-slate-900 dark:text-white pb-1 border-b border-slate-100 dark:border-slate-800">
+                                {row.category}
+                              </div>
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="font-sans text-slate-500">
+                                  {momComparison.prevLabel}:
+                                </span>
+                                <span className="tabular-nums text-slate-700 dark:text-slate-300">
+                                  {formatCurrency(row.prevAmount, currency)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="font-sans text-slate-500">
+                                  {momComparison.currentLabel}:
+                                </span>
+                                <span className="font-bold tabular-nums text-slate-950 dark:text-white">
+                                  {formatCurrency(row.currentAmount, currency)}
+                                </span>
+                              </div>
+                              <div className="pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                                <span className="font-sans text-slate-500">Delta:</span>
+                                <span
+                                  className={`font-bold tabular-nums ${
+                                    row.delta <= 0
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {row.delta > 0 ? '+' : row.delta < 0 ? '-' : ''}
+                                  {formatCurrency(Math.abs(row.delta), currency)}
+                                  {row.pctChange !== null
+                                    ? ` (${row.pctChange > 0 ? '+' : ''}${row.pctChange.toFixed(1)}%)`
+                                    : ''}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return null;
+                      }}
+                    />
+                    <Bar
+                      dataKey="prevAmount"
+                      name={momComparison.prevLabel}
+                      fill={theme === 'light' ? '#94a3b8' : '#475569'}
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={24}
+                    />
+                    <Bar
+                      dataKey="currentAmount"
+                      name={momComparison.currentLabel}
+                      fill="#10b981"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={24}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Category Delta List */}
+            <div className="lg:col-span-5 flex flex-col">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Biggest Category Shifts
+                </span>
+                <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg">
+                  {(
+                    [
+                      { id: 'all', label: 'All' },
+                      { id: 'up', label: 'Higher' },
+                      { id: 'down', label: 'Lower' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setMomShiftFilter(f.id)}
+                      className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors ${
+                        momShiftFilter === f.id
+                          ? 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(() => {
+                const filteredShifts = momComparison.categoryShifts
+                  .filter((item) => {
+                    if (momShiftFilter === 'up') return item.delta > 0.01;
+                    if (momShiftFilter === 'down') return item.delta < -0.01;
+                    return true;
+                  })
+                  .slice(0, 5);
+
+                if (filteredShifts.length === 0) {
+                  return (
+                    <div className="p-6 text-center border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/60 dark:bg-slate-950/40 text-xs text-slate-500">
+                      No categories with {momShiftFilter === 'up' ? 'increased' : 'decreased'} spending this month.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/60 dark:bg-slate-950/40 overflow-hidden">
+                    {filteredShifts.map((item) => (
+                      <div
+                        key={item.category}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: item.color }}
+                            />
+                            <span className="font-semibold text-slate-900 dark:text-white truncate">
+                              {item.category}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5 pl-4">
+                            {formatCurrency(item.prevAmount, currency)} &rarr;{' '}
+                            {formatCurrency(item.currentAmount, currency)}
+                          </div>
+                        </div>
+
+                        <div className="text-right font-mono tabular-nums shrink-0">
+                          <span
+                            className={`font-bold inline-flex items-center gap-1 ${
+                              item.delta <= 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {item.delta > 0 ? (
+                              <TrendingUp className="w-3 h-3 shrink-0" />
+                            ) : item.delta < 0 ? (
+                              <TrendingDown className="w-3 h-3 shrink-0" />
+                            ) : null}
+                            <span>
+                              {item.delta > 0 ? '+' : item.delta < 0 ? '-' : ''}
+                              {formatCurrency(Math.abs(item.delta), currency)}
+                            </span>
+                          </span>
+                          <div className="text-[10px] text-slate-500">
+                            {item.pctChange !== null
+                              ? `${item.pctChange > 0 ? '+' : ''}${item.pctChange.toFixed(1)}%`
+                              : 'New'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        ) : (
+          <div className="p-6 text-center bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-500">
+            No category transactions recorded across {momComparison.currentLabel} or{' '}
+            {momComparison.prevLabel} to compare yet.
+          </div>
+        )}
       </div>
 
       {/* End-of-Month Predictive Run-Rate Forecast Intelligence Card */}
