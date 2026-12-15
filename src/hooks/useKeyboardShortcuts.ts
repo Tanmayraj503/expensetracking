@@ -37,7 +37,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * - `n`: Open New Expense modal
  * - `/` or `Ctrl/Cmd + K`: Focus Global Search bar
  * - `Esc`: Close active modal / blur search / clear mobile drawer
- * - `1`–`6`: Switch views (Daily, Monthly, Ledger, Recurring, Insights, Savings Goals)
+ * - `1`–`5`: Switch views (Daily, Monthly, Ledger, Recurring, Insights)
  * - `b`: Open Budget & Goals modal
  * - `e`: Open PDF Export modal
  * - `t`: Toggle Dark / Light theme
@@ -136,10 +136,6 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers) {
         case '5':
           e.preventDefault();
           current.onSwitchTab('insights');
-          break;
-        case '6':
-          e.preventDefault();
-          current.onSwitchTab('goals');
           break;
         default:
           break;

@@ -226,9 +226,10 @@ export function loadBudgetSettings(): BudgetSettings {
     const loadedSettings: BudgetSettings = {
       ...DEFAULT_BUDGET_SETTINGS,
       ...parsed,
-      savingsGoals: Array.isArray(parsed.savingsGoals)
-        ? parsed.savingsGoals
-        : DEFAULT_BUDGET_SETTINGS.savingsGoals,
+      savingsGoals:
+        parsed.savingsGoals && Array.isArray(parsed.savingsGoals) && parsed.savingsGoals.length > 0
+          ? parsed.savingsGoals
+          : DEFAULT_BUDGET_SETTINGS.savingsGoals,
     };
     return loadedSettings;
   } catch (err) {

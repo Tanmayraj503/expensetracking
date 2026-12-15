@@ -71,14 +71,6 @@ export interface FrequentExpensePreset {
   iconName?: 'Coffee' | 'Utensils' | 'Bus' | 'ShoppingBag' | 'CupSoda' | 'Car' | 'Zap' | 'Tag';
 }
 
-export interface GoalAllocation {
-  id: string;
-  amount: number;
-  date: string; // YYYY-MM-DD
-  type: 'deposit' | 'withdrawal';
-  note?: string;
-}
-
 export interface SavingsGoal {
   id: string;
   name: string;
@@ -92,7 +84,6 @@ export interface SavingsGoal {
   monthlyContribution?: number; // Monthly budget allocation reserved toward this savings goal
   linkedToBudget?: boolean; // Explicitly links this goal to monthly budget & category cap tracking
   recurringRuleId?: string; // Optional ID of a linked RecurringRule for automated recurring contributions
-  allocations?: GoalAllocation[]; // History of direct fund allocations and adjustments
 }
 
 export interface BudgetSettings {
