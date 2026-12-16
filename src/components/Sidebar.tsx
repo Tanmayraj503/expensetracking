@@ -103,14 +103,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         <div
           className={`flex items-center ${
             isCollapsed ? 'justify-center pb-3' : 'justify-between pb-3'
-          } border-b border-slate-200 dark:border-slate-800/80 transition-all`}
+          } border-b border-slate-200 dark:border-slate-800/80`}
         >
           {isCollapsed ? (
             /* App Icon with hover-revealed Expand Sidebar button */
             <button
               type="button"
               onClick={onToggleCollapse}
-              className="group relative w-9 h-9 rounded-lg bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-500/30 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:text-slate-900 dark:hover:text-white font-bold text-sm tracking-tighter shrink-0 shadow-xs transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="group relative w-9 h-9 rounded-lg bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-500/30 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:text-slate-900 dark:hover:text-white font-bold text-sm tracking-tighter shrink-0 shadow-xs transition-[background-color,border-color,color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               title="Expand Sidebar"
               aria-label="Expand Sidebar"
             >
@@ -336,7 +336,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     <>
       {/* Desktop Sticky Sidebar */}
       <aside
-        className={`hidden md:block shrink-0 sticky top-0 h-screen transition-all duration-200 z-30 ${
+        className={`hidden md:block shrink-0 sticky top-0 h-screen transition-[width] duration-150 ease-out z-30 ${
           isCollapsed ? 'w-18' : 'w-64'
         }`}
       >

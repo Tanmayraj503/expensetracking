@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import { Sidebar, AppTab } from './components/Sidebar';
 import { TopNav } from './components/TopNav';
 import { DailyTracker } from './components/DailyTracker';
@@ -91,6 +92,12 @@ export default function App() {
   const themeRef = useRef<'dark' | 'light'>(theme);
   themeRef.current = theme;
   const themeSwitchRafRef = useRef<number | null>(null);
+  const themeFallbackTimerRef = useRef<number | null>(null);
+  const activeViewTransitionRef = useRef<{
+    ready: Promise<void>;
+    finished: Promise<void>;
+    skipTransition?: () => void;
+  } | null>(null);
 
   // Sync initial theme class on mount
   useEffect(() => {
@@ -107,6 +114,10 @@ export default function App() {
       if (themeSwitchRafRef.current !== null) {
         cancelAnimationFrame(themeSwitchRafRef.current);
       }
+      if (themeFallbackTimerRef.current !== null) {
+        window.clearTimeout(themeFallbackTimerRef.current);
+      }
+      activeViewTransitionRef.current?.skipTransition?.();
     };
   }, []);
 
@@ -119,29 +130,98 @@ export default function App() {
       cancelAnimationFrame(themeSwitchRafRef.current);
       themeSwitchRafRef.current = null;
     }
-
-    // Suppress simultaneous multi-element CSS transitions during the atomic theme frame
-    root.classList.add('theme-switching');
-    if (nextTheme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
+    if (themeFallbackTimerRef.current !== null) {
+      window.clearTimeout(themeFallbackTimerRef.current);
+      themeFallbackTimerRef.current = null;
     }
 
-    setTheme(nextTheme);
+    const applyThemeDom = () => {
+      if (nextTheme === 'dark') {
+        root.classList.add('dark');
+      } else {
+        root.classList.remove('dark');
+      }
+      try {
+        localStorage.setItem('ledgerpulse_theme_v1', nextTheme);
+      } catch (e) {
+        console.warn('Failed to persist theme preference:', e);
+      }
+    };
 
-    try {
-      localStorage.setItem('ledgerpulse_theme_v1', nextTheme);
-    } catch (e) {
-      console.warn('Failed to persist theme preference:', e);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const docWithViewTransition = document as Document & {
+      startViewTransition?: (updateCallback: () => void) => {
+        ready: Promise<void>;
+        finished: Promise<void>;
+        skipTransition?: () => void;
+      };
+    };
+
+    if (!prefersReducedMotion && typeof docWithViewTransition.startViewTransition === 'function') {
+      // Cancel any mid-flight transition so rapid toggles remain responsive
+      if (activeViewTransitionRef.current) {
+        try {
+          activeViewTransitionRef.current.skipTransition?.();
+        } catch {
+          // Ignore if already settled
+        }
+        activeViewTransitionRef.current = null;
+      }
+
+      root.classList.remove('theme-transition-fallback');
+      root.classList.add('theme-switching');
+
+      const transition = docWithViewTransition.startViewTransition(() => {
+        applyThemeDom();
+        flushSync(() => {
+          setTheme(nextTheme);
+        });
+      });
+
+      activeViewTransitionRef.current = transition;
+
+      // Once the new DOM texture is captured and GPU blend begins, restore normal hover transitions
+      transition.ready
+        .catch(() => undefined)
+        .finally(() => {
+          if (activeViewTransitionRef.current === transition) {
+            root.classList.remove('theme-switching');
+          }
+        });
+
+      transition.finished
+        .catch(() => undefined)
+        .finally(() => {
+          if (activeViewTransitionRef.current === transition) {
+            root.classList.remove('theme-switching');
+            activeViewTransitionRef.current = null;
+          }
+        });
+      return;
     }
 
-    themeSwitchRafRef.current = requestAnimationFrame(() => {
+    if (prefersReducedMotion) {
+      root.classList.add('theme-switching');
+      applyThemeDom();
+      setTheme(nextTheme);
       themeSwitchRafRef.current = requestAnimationFrame(() => {
         root.classList.remove('theme-switching');
         themeSwitchRafRef.current = null;
       });
-    });
+      return;
+    }
+
+    // Fallback for browsers without View Transitions API
+    root.classList.add('theme-transition-fallback');
+    applyThemeDom();
+    setTheme(nextTheme);
+    themeFallbackTimerRef.current = window.setTimeout(() => {
+      root.classList.remove('theme-transition-fallback');
+      themeFallbackTimerRef.current = null;
+    }, 150);
   }, []);
 
   // Clean up toast timers on unmount

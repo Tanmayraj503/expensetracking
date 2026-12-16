@@ -137,6 +137,7 @@ const HeatmapMatrix: React.FC<HeatmapMatrixProps> = React.memo(({
             className="grid gap-[3px] flex-1"
             style={{
               gridTemplateColumns: `repeat(${weeks.length}, minmax(11px, 1fr))`,
+              contain: 'layout style',
             }}
             onMouseLeave={() => onHoverCell(null)}
           >

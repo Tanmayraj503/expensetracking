@@ -133,7 +133,7 @@ export const TopNav: React.FC<TopNavProps> = React.memo(({
   }, []);
 
   return (
-    <header className="border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xs sticky top-0 z-30">
+    <header className="border-b border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-950 sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left: Mobile Menu Toggle & Breadcrumbs */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
