@@ -76,7 +76,7 @@ interface AiBudgetPlan {
 
 const SUPPORTED_CURRENCIES = ['USD', 'EUR', 'GBP', 'JPY', 'INR', 'CAD', 'AUD'];
 
-export const BudgetModal: React.FC<BudgetModalProps> = ({
+export const BudgetModal: React.FC<BudgetModalProps> = React.memo(({
   isOpen,
   onClose,
   budgetSettings,
@@ -2541,4 +2541,4 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
       </div>
     </div>
   );
-};
+});

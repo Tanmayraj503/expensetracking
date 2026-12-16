@@ -13,7 +13,7 @@ interface ReceiptPreviewModalProps {
   currency?: string;
 }
 
-export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
+export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = React.memo(({
   isOpen,
   onClose,
   receiptImage,
@@ -43,7 +43,7 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md transition-colors"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
     >
@@ -165,4 +165,4 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
       </div>
     </div>
   );
-};
+});

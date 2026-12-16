@@ -38,7 +38,7 @@ interface SidebarProps {
   onToggleTheme: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
+export const Sidebar: React.FC<SidebarProps> = React.memo(({
   currentTab,
   onTabChange,
   isCollapsed,
@@ -96,7 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const sidebarContent = (
-    <div className={`h-full flex flex-col justify-between ${isCollapsed ? 'p-2 sm:p-2.5' : 'p-3 sm:p-4'} bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 transition-colors duration-200`}>
+    <div className={`h-full flex flex-col justify-between ${isCollapsed ? 'p-2 sm:p-2.5' : 'p-3 sm:p-4'} bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200`}>
       {/* Top Brand & New Action */}
       <div className="space-y-4">
         {/* Brand Lockup */}
@@ -361,4 +361,4 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
     </>
   );
-};
+});

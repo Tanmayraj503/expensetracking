@@ -146,13 +146,12 @@ function getLabelColor(label: string, index: number): string {
   return FALLBACK_PALETTE[index % FALLBACK_PALETTE.length];
 }
 
-export const InsightsView: React.FC<InsightsViewProps> = ({
+export const InsightsView: React.FC<InsightsViewProps> = React.memo(({
   expenses,
   budgetSettings,
   selectedYearMonth,
   onSelectYearMonth,
   onOpenBudgetModal,
-  theme = 'dark',
 }) => {
   const [insights, setInsights] = useState<FinancialInsight | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -270,11 +269,10 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   }, [selectedYearMonth]);
 
   // Available months from expense logs
-  const availableMonths = Array.from(
-    new Set(expenses.map((e) => e.date.slice(0, 7)))
-  )
-    .sort()
-    .reverse();
+  const availableMonths = useMemo(
+    () => Array.from(new Set(expenses.map((e) => e.date.slice(0, 7)))).sort().reverse(),
+    [expenses]
+  );
 
   // --------------------------------------------------------------------------
   // Categorized Label / Tag Donut Chart Calculations
@@ -1191,7 +1189,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Controls & Header */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs transition-colors">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
         <div>
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
@@ -1211,7 +1209,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           <select
             value={selectedYearMonth}
             onChange={(e) => onSelectYearMonth(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 rounded-lg px-3 py-2 focus:outline-hidden focus:border-emerald-500 transition-colors"
+            className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 rounded-lg px-3 py-2 focus:outline-hidden focus:border-emerald-500"
           >
             {availableMonths.map((ym) => (
               <option key={ym} value={ym}>
@@ -1240,7 +1238,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       {/* ---------------------------------------------------------------------- */}
       {/* DAILY SPENDING TREND OVER SELECTED MONTH (RECHARTS LINE CHART)         */}
       {/* ---------------------------------------------------------------------- */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
         {/* Header & Overlay Toggles */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -1405,22 +1403,22 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
-                    stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
+                    stroke="var(--chart-grid)"
                     vertical={false}
                   />
                   <XAxis
                     dataKey="shortDate"
-                    stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                    stroke="var(--chart-axis)"
                     fontSize={11}
                     tickLine={false}
-                    axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                    axisLine={{ stroke: 'var(--chart-axis-line)' }}
                     interval={4}
                   />
                   <YAxis
-                    stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                    stroke="var(--chart-axis)"
                     fontSize={11}
                     tickLine={false}
-                    axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                    axisLine={{ stroke: 'var(--chart-axis-line)' }}
                     tickFormatter={(val) => {
                       const sym = CURRENCY_SYMBOLS[currency] || '$';
                       return val >= 1000 ? `${sym}${(val / 1000).toFixed(1)}k` : `${sym}${val}`;
@@ -1437,7 +1435,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                         strokeWidth={1.5}
                         label={{
                           value: `Target: ${formatCurrency(budgetSettings.dailyTarget, currency)}`,
-                          fill: theme === 'light' ? '#b45309' : '#fbbf24',
+                          fill: 'var(--chart-target-label)',
                           fontSize: 10,
                           position: 'insideTopRight',
                         }}
@@ -1564,6 +1562,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     type="monotone"
                     dataKey="dailySpend"
                     name="Daily Spending"
+                    isAnimationActive={false}
                     stroke={
                       spendingTrendCategory === 'all'
                         ? '#10b981'
@@ -1591,7 +1590,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                           cy={cy}
                           r={r}
                           fill={fill}
-                          stroke={theme === 'light' ? '#ffffff' : '#0f172a'}
+                          stroke="var(--chart-dot-stroke)"
                           strokeWidth={isHigh ? 2 : 1.5}
                         />
                       );
@@ -1611,6 +1610,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       type="monotone"
                       dataKey="rollingAvg"
                       name="7-Day Moving Avg"
+                      isAnimationActive={false}
                       stroke="#6366f1"
                       strokeWidth={2}
                       strokeDasharray="4 4"
@@ -1687,7 +1687,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       {/* ---------------------------------------------------------------------- */}
       {/* CALENDAR EXPENDITURE INTENSITY HEATMAP                                 */}
       {/* ---------------------------------------------------------------------- */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
         {/* Header & Category Filter */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -1840,7 +1840,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                         type="button"
                         onClick={() => setSelectedHeatmapDate(dayObj.dateStr)}
                         title={`${dayObj.fullDateLabel}: ${formatCurrency(dayObj.totalSpend, currency)} (${dayObj.tierLabel}, ${dayObj.txCount} txs)`}
-                        className={`relative h-14 sm:h-16 p-1.5 rounded-lg border text-left flex flex-col justify-between transition-all cursor-pointer ${
+                        className={`relative h-14 sm:h-16 p-1.5 rounded-lg border text-left flex flex-col justify-between transition-[border-color,background-color] cursor-pointer ${
                           tierStyles[dayObj.tier]
                         } ${
                           isSelected
@@ -2035,7 +2035,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       {/* ---------------------------------------------------------------------- */}
       {/* MONTH-OVER-MONTH (MoM) SPENDING COMPARISON                             */}
       {/* ---------------------------------------------------------------------- */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
         {/* Section Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -2220,21 +2220,21 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
-                      stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
+                      stroke="var(--chart-grid)"
                       vertical={false}
                     />
                     <XAxis
                       dataKey="shortName"
-                      stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                      stroke="var(--chart-axis)"
                       fontSize={10}
                       tickLine={false}
-                      axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                      axisLine={{ stroke: 'var(--chart-axis-line)' }}
                     />
                     <YAxis
-                      stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                      stroke="var(--chart-axis)"
                       fontSize={10}
                       tickLine={false}
-                      axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                      axisLine={{ stroke: 'var(--chart-axis-line)' }}
                       tickFormatter={(val) => {
                         const sym = CURRENCY_SYMBOLS[currency] || '$';
                         return val >= 1000 ? `${sym}${(val / 1000).toFixed(1)}k` : `${sym}${val}`;
@@ -2242,7 +2242,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       width={52}
                     />
                     <RechartsTooltip
-                      cursor={{ fill: theme === 'light' ? 'rgba(148,163,184,0.1)' : 'rgba(148,163,184,0.08)' }}
+                      cursor={{ fill: 'var(--chart-cursor)' }}
                       content={({ active, payload }) => {
                         if (active && payload && payload.length) {
                           const row = payload[0]?.payload;
@@ -2289,9 +2289,10 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     <Bar
                       dataKey="prevAmount"
                       name={monthOverMonth.prevLabel}
-                      fill={theme === 'light' ? '#94a3b8' : '#475569'}
+                      fill="var(--chart-muted-bar)"
                       radius={[4, 4, 0, 0]}
                       maxBarSize={24}
+                      isAnimationActive={false}
                     />
                     <Bar
                       dataKey="currentAmount"
@@ -2299,6 +2300,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       fill="#10b981"
                       radius={[4, 4, 0, 0]}
                       maxBarSize={24}
+                      isAnimationActive={false}
                     />
                   </BarChart>
                 </ResponsiveContainer>
@@ -2372,7 +2374,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       {/* ---------------------------------------------------------------------- */}
       {/* CATEGORY SPENDING LIMITS & BUDGET PROGRESS                             */}
       {/* ---------------------------------------------------------------------- */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <div className="flex items-center gap-2">
@@ -2956,23 +2958,23 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
+                  stroke="var(--chart-grid)"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="day"
                   tickFormatter={(d) => `Day ${d}`}
-                  stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                  stroke="var(--chart-axis)"
                   fontSize={11}
                   tickLine={false}
-                  axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                  axisLine={{ stroke: 'var(--chart-axis-line)' }}
                   interval={4} // every 5th day label (Day 1, 6, 11, 16, 21, 26, 31)
                 />
                 <YAxis
-                  stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                  stroke="var(--chart-axis)"
                   fontSize={11}
                   tickLine={false}
-                  axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                  axisLine={{ stroke: 'var(--chart-axis-line)' }}
                   tickFormatter={(val) =>
                     val >= 1000 ? `$${(val / 1000).toFixed(1)}k` : `$${val}`
                   }
@@ -2985,7 +2987,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                   strokeWidth={1.5}
                   label={{
                     value: `Budget Ceiling: ${formatCurrency(forecast.budget, currency)}`,
-                    fill: theme === 'light' ? '#e11d48' : '#fb7185',
+                    fill: 'var(--chart-over-label)',
                     fontSize: 10,
                     position: 'insideTopRight',
                   }}
@@ -3002,6 +3004,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     strokeDasharray="2 4"
                     dot={false}
                     activeDot={false}
+                    isAnimationActive={false}
                   />
                 )}
 
@@ -3017,6 +3020,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       strokeDasharray="3 3"
                       dot={false}
                       activeDot={{ r: 3, fill: '#06b6d4' }}
+                      isAnimationActive={false}
                     />
                     <Line
                       type="monotone"
@@ -3027,6 +3031,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       strokeDasharray="3 3"
                       dot={false}
                       activeDot={{ r: 3, fill: '#f43f5e' }}
+                      isAnimationActive={false}
                     />
                   </>
                 )}
@@ -3042,6 +3047,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     strokeDasharray="4 4"
                     dot={false}
                     activeDot={{ r: 4, fill: '#8b5cf6' }}
+                    isAnimationActive={false}
                   />
                 )}
 
@@ -3060,6 +3066,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     stroke: '#ffffff',
                     strokeWidth: 2,
                   }}
+                  isAnimationActive={false}
                 />
 
                 {/* Actual Cumulative (Solid Emerald) */}
@@ -3072,7 +3079,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                   dot={{
                     r: 2.5,
                     fill: '#10b981',
-                    stroke: theme === 'light' ? '#ffffff' : '#0f172a',
+                    stroke: 'var(--chart-dot-stroke)',
                     strokeWidth: 1.5,
                   }}
                   activeDot={{
@@ -3081,6 +3088,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     stroke: '#ffffff',
                     strokeWidth: 2,
                   }}
+                  isAnimationActive={false}
                 />
 
                 <RechartsTooltip
@@ -3387,7 +3395,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       {/* ---------------------------------------------------------------------- */}
       {/* 30-DAY MULTI-LINE GRAPH: LAST 30 DAYS VS PREVIOUS 30-DAY PERIOD        */}
       {/* ---------------------------------------------------------------------- */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
         {/* Header & Metric Mode Selector */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -3537,22 +3545,22 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
+                  stroke="var(--chart-grid)"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="dayLabel"
-                  stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                  stroke="var(--chart-axis)"
                   fontSize={11}
                   tickLine={false}
-                  axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                  axisLine={{ stroke: 'var(--chart-axis-line)' }}
                   interval={4} // every 5th day label (Day 1, 6, 11, 16, 21, 26, 30)
                 />
                 <YAxis
-                  stroke={theme === 'light' ? '#64748b' : '#94a3b8'}
+                  stroke="var(--chart-axis)"
                   fontSize={11}
                   tickLine={false}
-                  axisLine={{ stroke: theme === 'light' ? '#cbd5e1' : '#334155' }}
+                  axisLine={{ stroke: 'var(--chart-axis-line)' }}
                   tickFormatter={(val) =>
                     val >= 1000
                       ? `$${(val / 1000).toFixed(1)}k`
@@ -3707,10 +3715,11 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                   name="Last 30 Days"
                   stroke="#10b981"
                   strokeWidth={2.5}
+                  isAnimationActive={false}
                   dot={{
                     r: 3,
                     fill: '#10b981',
-                    stroke: theme === 'light' ? '#ffffff' : '#0f172a',
+                    stroke: 'var(--chart-dot-stroke)',
                     strokeWidth: 1.5,
                   }}
                   activeDot={{
@@ -3735,10 +3744,11 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                   stroke="#6366f1"
                   strokeWidth={2}
                   strokeDasharray="4 4"
+                  isAnimationActive={false}
                   dot={{
                     r: 2.5,
                     fill: '#6366f1',
-                    stroke: theme === 'light' ? '#ffffff' : '#0f172a',
+                    stroke: 'var(--chart-dot-stroke)',
                     strokeWidth: 1,
                   }}
                   activeDot={{
@@ -3757,7 +3767,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       {/* ---------------------------------------------------------------------- */}
       {/* DONUT CHART: EXPENSES CATEGORIZED BY ASSIGNED LABELS / TAGS             */}
       {/* ---------------------------------------------------------------------- */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
         {/* Card Header & Scope Selector */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -3841,6 +3851,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       outerRadius={98}
                       paddingAngle={2.5}
                       dataKey="value"
+                      isAnimationActive={false}
                       onMouseEnter={(_, index) =>
                         setHoveredLabel(labelBreakdown[index]?.name || null)
                       }
@@ -3853,12 +3864,10 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                           stroke={
                             hoveredLabel === entry.name
                               ? '#10b981'
-                              : theme === 'light'
-                              ? '#ffffff'
-                              : '#0f172a'
+                              : 'var(--chart-dot-stroke)'
                           }
                           strokeWidth={hoveredLabel === entry.name ? 2.5 : 1.5}
-                          className="transition-all cursor-pointer"
+                          className="cursor-pointer"
                         />
                       ))}
                     </Pie>
@@ -3906,7 +3915,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                       key={item.name}
                       onMouseEnter={() => setHoveredLabel(item.name)}
                       onMouseLeave={() => setHoveredLabel(null)}
-                      className={`p-2.5 rounded-lg border transition-all cursor-pointer ${
+                      className={`p-2.5 rounded-lg border transition-[border-color,background-color] cursor-pointer ${
                         isHovered
                           ? 'bg-slate-100 dark:bg-slate-800/80 border-emerald-500/50 shadow-xs'
                           : 'bg-white dark:bg-slate-950/50 border-slate-200 dark:border-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800/30'
@@ -4277,4 +4286,4 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
       )}
     </div>
   );
-};
+});

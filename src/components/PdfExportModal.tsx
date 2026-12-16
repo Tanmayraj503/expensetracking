@@ -28,7 +28,7 @@ interface PdfExportModalProps {
   onExportSuccess?: (filename: string, count: number, total: number) => void;
 }
 
-export const PdfExportModal: React.FC<PdfExportModalProps> = ({
+export const PdfExportModal: React.FC<PdfExportModalProps> = React.memo(({
   isOpen,
   onClose,
   expenses,
@@ -549,4 +549,4 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
       </div>
     </div>
   );
-};
+});

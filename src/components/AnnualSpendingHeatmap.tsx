@@ -41,7 +41,153 @@ function toIsoDate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export const AnnualSpendingHeatmap: React.FC<AnnualSpendingHeatmapProps> = ({
+const TIER_CELL_CLASSES: Record<IntensityLevel, string> = {
+  0: 'bg-slate-100 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-800',
+  1: 'bg-emerald-200 dark:bg-emerald-950 border-emerald-300/80 dark:border-emerald-800/80',
+  2: 'bg-emerald-400 dark:bg-emerald-800 border-emerald-500/80 dark:border-emerald-700',
+  3: 'bg-emerald-600 dark:bg-emerald-600 border-emerald-700/80 dark:border-emerald-500',
+  4: 'bg-emerald-800 dark:bg-emerald-400 border-emerald-900 dark:border-emerald-300',
+};
+
+interface HeatmapMatrixProps {
+  weeks: DayCell[][];
+  monthStarts: Array<{ monthIndex: number; label: string; weekIndex: number }>;
+  selectedYear: number;
+  selectedYearMonth: string;
+  currency: string;
+  inspectedDate: string | null;
+  highlightedTier: IntensityLevel | null;
+  onHoverCell: (cell: DayCell | null) => void;
+  onSelectCell: (dateStr: string) => void;
+  onSelectYearMonth?: (yearMonth: string) => void;
+}
+
+const HeatmapMatrix: React.FC<HeatmapMatrixProps> = React.memo(({
+  weeks,
+  monthStarts,
+  selectedYear,
+  selectedYearMonth,
+  currency,
+  inspectedDate,
+  highlightedTier,
+  onHoverCell,
+  onSelectCell,
+  onSelectYearMonth,
+}) => {
+  return (
+    <div className="overflow-x-auto pb-1">
+      <div className="inline-block min-w-full">
+        {/* Month Labels Row */}
+        <div className="flex items-center mb-1.5 pl-8">
+          <div
+            className="grid gap-[3px] flex-1"
+            style={{
+              gridTemplateColumns: `repeat(${weeks.length}, minmax(11px, 1fr))`,
+            }}
+          >
+            {weeks.map((_, weekIdx) => {
+              const monthStart = monthStarts.find((ms) => ms.weekIndex === weekIdx);
+              if (!monthStart) {
+                return <div key={`m-${weekIdx}`} className="h-4" />;
+              }
+              const targetYm = `${selectedYear}-${String(monthStart.monthIndex + 1).padStart(2, '0')}`;
+              const isCurrentYm = targetYm === selectedYearMonth;
+
+              return (
+                <div key={`m-${weekIdx}`} className="relative h-4">
+                  {onSelectYearMonth ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectYearMonth(targetYm)}
+                      title={`Jump to ${monthStart.label} ${selectedYear}`}
+                      className={`absolute left-0 top-0 text-[10px] font-medium whitespace-nowrap ${
+                        isCurrentYm
+                          ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {monthStart.label}
+                    </button>
+                  ) : (
+                    <span className="absolute left-0 top-0 text-[10px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      {monthStart.label}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Weekday Rail + Week Columns */}
+        <div className="flex items-stretch gap-1.5">
+          {/* Weekday Labels (Sun..Sat, labeled Mon/Wed/Fri like GitHub) */}
+          <div className="grid grid-rows-7 gap-[3px] w-6 shrink-0 text-[10px] text-slate-400 dark:text-slate-500 font-mono select-none">
+            <span className="leading-none flex items-center justify-end pr-0.5" />
+            <span className="leading-none flex items-center justify-end pr-0.5">Mon</span>
+            <span className="leading-none flex items-center justify-end pr-0.5" />
+            <span className="leading-none flex items-center justify-end pr-0.5">Wed</span>
+            <span className="leading-none flex items-center justify-end pr-0.5" />
+            <span className="leading-none flex items-center justify-end pr-0.5">Fri</span>
+            <span className="leading-none flex items-center justify-end pr-0.5" />
+          </div>
+
+          {/* 53 Week Columns x 7 Day Squares */}
+          <div
+            className="grid gap-[3px] flex-1"
+            style={{
+              gridTemplateColumns: `repeat(${weeks.length}, minmax(11px, 1fr))`,
+            }}
+            onMouseLeave={() => onHoverCell(null)}
+          >
+            {weeks.map((week, wIdx) => (
+              <div key={`w-${wIdx}`} className="grid grid-rows-7 gap-[3px]">
+                {week.map((cell) => {
+                  if (!cell.inYear) {
+                    return (
+                      <div
+                        key={cell.dateStr}
+                        className="w-full aspect-square min-w-[11px] min-h-[11px] rounded-[2px] bg-transparent"
+                        aria-hidden="true"
+                      />
+                    );
+                  }
+
+                  const isSelected = inspectedDate === cell.dateStr;
+                  const isDimmed = highlightedTier !== null && cell.level !== highlightedTier;
+                  const isSelectedMonth = cell.dateStr.startsWith(selectedYearMonth);
+
+                  return (
+                    <button
+                      key={cell.dateStr}
+                      type="button"
+                      onMouseEnter={() => onHoverCell(cell)}
+                      onFocus={() => onHoverCell(cell)}
+                      onClick={() => onSelectCell(cell.dateStr)}
+                      title={`${cell.formattedDate}: ${formatCurrency(cell.totalSpend, currency)} (${cell.txCount} txs)`}
+                      aria-label={`${cell.formattedDate}, ${formatCurrency(cell.totalSpend, currency)}, ${cell.txCount} transactions`}
+                      className={`w-full aspect-square min-w-[11px] min-h-[11px] rounded-[2px] border cursor-pointer ${
+                        TIER_CELL_CLASSES[cell.level]
+                      } ${
+                        isSelected
+                          ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1 ring-offset-white dark:ring-offset-slate-950 z-10'
+                          : isSelectedMonth && cell.level === 0
+                          ? 'border-slate-300 dark:border-slate-700'
+                          : ''
+                      } ${isDimmed ? 'opacity-25' : 'opacity-100'}`}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+export const AnnualSpendingHeatmap: React.FC<AnnualSpendingHeatmapProps> = React.memo(({
   expenses,
   selectedYearMonth,
   currency,
@@ -255,18 +401,12 @@ export const AnnualSpendingHeatmap: React.FC<AnnualSpendingHeatmapProps> = ({
     return null;
   }, [selectedCellDate, yearAnalytics]);
 
-  const tierCellClasses: Record<IntensityLevel, string> = {
-    0: 'bg-slate-100 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-800',
-    1: 'bg-emerald-200 dark:bg-emerald-950 border-emerald-300/80 dark:border-emerald-800/80',
-    2: 'bg-emerald-400 dark:bg-emerald-800 border-emerald-500/80 dark:border-emerald-700',
-    3: 'bg-emerald-600 dark:bg-emerald-600 border-emerald-700/80 dark:border-emerald-500',
-    4: 'bg-emerald-800 dark:bg-emerald-400 border-emerald-900 dark:border-emerald-300',
-  };
+  const tierCellClasses = TIER_CELL_CLASSES;
 
   const sym = CURRENCY_SYMBOLS[currency] || '$';
 
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs transition-colors space-y-5">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 shadow-xs space-y-5">
       {/* Header & Year / Category Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
@@ -471,121 +611,18 @@ export const AnnualSpendingHeatmap: React.FC<AnnualSpendingHeatmapProps> = ({
         </div>
 
         {/* Scrollable 53-Week Grid */}
-        <div className="overflow-x-auto pb-1">
-          <div className="inline-block min-w-full">
-            {/* Month Labels Row */}
-            <div className="flex items-center mb-1.5 pl-8">
-              <div
-                className="grid gap-[3px] flex-1"
-                style={{
-                  gridTemplateColumns: `repeat(${yearAnalytics.weeks.length}, minmax(11px, 1fr))`,
-                }}
-              >
-                {yearAnalytics.weeks.map((_, weekIdx) => {
-                  const monthStart = yearAnalytics.monthStarts.find(
-                    (ms) => ms.weekIndex === weekIdx
-                  );
-                  if (!monthStart) {
-                    return <div key={`m-${weekIdx}`} className="h-4" />;
-                  }
-                  const targetYm = `${selectedYear}-${String(monthStart.monthIndex + 1).padStart(
-                    2,
-                    '0'
-                  )}`;
-                  const isCurrentYm = targetYm === selectedYearMonth;
-
-                  return (
-                    <div key={`m-${weekIdx}`} className="relative h-4">
-                      {onSelectYearMonth ? (
-                        <button
-                          type="button"
-                          onClick={() => onSelectYearMonth(targetYm)}
-                          title={`Jump to ${monthStart.label} ${selectedYear}`}
-                          className={`absolute left-0 top-0 text-[10px] font-medium whitespace-nowrap transition-colors ${
-                            isCurrentYm
-                              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          {monthStart.label}
-                        </button>
-                      ) : (
-                        <span className="absolute left-0 top-0 text-[10px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                          {monthStart.label}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Weekday Rail + Week Columns */}
-            <div className="flex items-stretch gap-1.5">
-              {/* Weekday Labels (Sun..Sat, labeled Mon/Wed/Fri like GitHub) */}
-              <div className="grid grid-rows-7 gap-[3px] w-6 shrink-0 text-[10px] text-slate-400 dark:text-slate-500 font-mono select-none">
-                <span className="leading-none flex items-center justify-end pr-0.5" />
-                <span className="leading-none flex items-center justify-end pr-0.5">Mon</span>
-                <span className="leading-none flex items-center justify-end pr-0.5" />
-                <span className="leading-none flex items-center justify-end pr-0.5">Wed</span>
-                <span className="leading-none flex items-center justify-end pr-0.5" />
-                <span className="leading-none flex items-center justify-end pr-0.5">Fri</span>
-                <span className="leading-none flex items-center justify-end pr-0.5" />
-              </div>
-
-              {/* 53 Week Columns x 7 Day Squares */}
-              <div
-                className="grid gap-[3px] flex-1"
-                style={{
-                  gridTemplateColumns: `repeat(${yearAnalytics.weeks.length}, minmax(11px, 1fr))`,
-                }}
-                onMouseLeave={() => setHoveredCell(null)}
-              >
-                {yearAnalytics.weeks.map((week, wIdx) => (
-                  <div key={`w-${wIdx}`} className="grid grid-rows-7 gap-[3px]">
-                    {week.map((cell) => {
-                      if (!cell.inYear) {
-                        return (
-                          <div
-                            key={cell.dateStr}
-                            className="w-full aspect-square min-w-[11px] min-h-[11px] rounded-[2px] bg-transparent"
-                            aria-hidden="true"
-                          />
-                        );
-                      }
-
-                      const isSelected = inspectedCell?.dateStr === cell.dateStr;
-                      const isDimmed =
-                        highlightedTier !== null && cell.level !== highlightedTier;
-                      const isSelectedMonth = cell.dateStr.startsWith(selectedYearMonth);
-
-                      return (
-                        <button
-                          key={cell.dateStr}
-                          type="button"
-                          onMouseEnter={() => setHoveredCell(cell)}
-                          onFocus={() => setHoveredCell(cell)}
-                          onClick={() => setSelectedCellDate(cell.dateStr)}
-                          title={`${cell.formattedDate}: ${formatCurrency(cell.totalSpend, currency)} (${cell.txCount} txs)`}
-                          aria-label={`${cell.formattedDate}, ${formatCurrency(cell.totalSpend, currency)}, ${cell.txCount} transactions`}
-                          className={`w-full aspect-square min-w-[11px] min-h-[11px] rounded-[2px] border transition-all cursor-pointer ${
-                            tierCellClasses[cell.level]
-                          } ${
-                            isSelected
-                              ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1 ring-offset-white dark:ring-offset-slate-950 z-10'
-                              : isSelectedMonth && cell.level === 0
-                              ? 'border-slate-300 dark:border-slate-700'
-                              : ''
-                          } ${isDimmed ? 'opacity-25' : 'opacity-100'}`}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
+        <HeatmapMatrix
+          weeks={yearAnalytics.weeks}
+          monthStarts={yearAnalytics.monthStarts}
+          selectedYear={selectedYear}
+          selectedYearMonth={selectedYearMonth}
+          currency={currency}
+          inspectedDate={inspectedCell?.dateStr || null}
+          highlightedTier={highlightedTier}
+          onHoverCell={setHoveredCell}
+          onSelectCell={setSelectedCellDate}
+          onSelectYearMonth={onSelectYearMonth}
+        />
       </div>
 
       {/* Selected Day Drill-Down Panel */}
@@ -676,4 +713,4 @@ export const AnnualSpendingHeatmap: React.FC<AnnualSpendingHeatmapProps> = ({
       )}
     </div>
   );
-};
+});

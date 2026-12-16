@@ -30,7 +30,7 @@ interface RecurringViewProps {
   availableTags: string[];
 }
 
-export const RecurringView: React.FC<RecurringViewProps> = ({
+export const RecurringView: React.FC<RecurringViewProps> = React.memo(({
   recurringRules,
   onSaveRule,
   onDeleteRule,
@@ -592,4 +592,4 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
       )}
     </div>
   );
-};
+});

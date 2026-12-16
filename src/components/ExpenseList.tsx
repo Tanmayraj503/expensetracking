@@ -56,7 +56,7 @@ interface ExpenseListProps {
   onOpenPdfExport?: () => void;
 }
 
-export const ExpenseList: React.FC<ExpenseListProps> = ({
+export const ExpenseList: React.FC<ExpenseListProps> = React.memo(({
   expenses,
   budgetSettings,
   onEditExpense,
@@ -1223,4 +1223,4 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
       )}
     </div>
   );
-};
+});

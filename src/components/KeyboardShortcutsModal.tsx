@@ -48,7 +48,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
 ];
 
-export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
+export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = React.memo(({
   isOpen,
   onClose,
 }) => {
@@ -56,11 +56,11 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-xs transition-colors"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[88vh] transition-colors"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-modal-title"
@@ -151,4 +151,4 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
       </div>
     </div>
   );
-};
+});

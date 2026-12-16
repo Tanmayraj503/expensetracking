@@ -58,14 +58,13 @@ interface MonthlyTrackerProps {
   recurringRules?: RecurringRule[];
 }
 
-export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
+export const MonthlyTracker: React.FC<MonthlyTrackerProps> = React.memo(({
   expenses,
   selectedYearMonth,
   onSelectYearMonth,
   budgetSettings,
   onOpenBudgetModal,
   onUpdateBudgetSettings,
-  theme = 'dark',
   onOpenPdfExport,
   recurringRules = [],
 }) => {
@@ -79,16 +78,26 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
   const [categoryLimitFilter, setCategoryLimitFilter] = useState<'all' | 'capped' | 'attention'>('all');
 
   const currency = budgetSettings.currency;
-  const monthSummary = calculateMonthSummary(expenses, selectedYearMonth, budgetSettings);
-  const eomProjection = predictEndOfMonthSpend(expenses, selectedYearMonth, budgetSettings);
-
   const prevYearMonth = getPreviousYearMonth(selectedYearMonth);
   const nextYearMonth = getNextYearMonth(selectedYearMonth);
 
-  const monthExpenses = expenses.filter((e) => e.date.startsWith(selectedYearMonth));
-  const categoryBreakdown = calculateCategoryBreakdown(
-    monthExpenses,
-    budgetSettings.categoryBudgets
+  const monthSummary = useMemo(
+    () => calculateMonthSummary(expenses, selectedYearMonth, budgetSettings),
+    [expenses, selectedYearMonth, budgetSettings]
+  );
+  const eomProjection = useMemo(
+    () => predictEndOfMonthSpend(expenses, selectedYearMonth, budgetSettings),
+    [expenses, selectedYearMonth, budgetSettings]
+  );
+
+  const monthExpenses = useMemo(
+    () => expenses.filter((e) => e.date.startsWith(selectedYearMonth)),
+    [expenses, selectedYearMonth]
+  );
+
+  const categoryBreakdown = useMemo(
+    () => calculateCategoryBreakdown(monthExpenses, budgetSettings.categoryBudgets),
+    [monthExpenses, budgetSettings.categoryBudgets]
   );
 
   const categoryLimitProgress = useMemo(() => {
@@ -182,56 +191,110 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
     };
   }, [monthExpenses, budgetSettings.categoryBudgets]);
 
-  const doughnutData = categoryBreakdown.map((item) => ({
-    name: item.category,
-    value: item.amount,
-    color: CATEGORY_COLORS[item.category]?.bar || '#64748b',
-    percentage: item.percentage,
-    count: item.count,
-  }));
+  const doughnutData = useMemo(
+    () =>
+      categoryBreakdown.map((item) => ({
+        name: item.category,
+        value: item.amount,
+        color: CATEGORY_COLORS[item.category]?.bar || '#64748b',
+        percentage: item.percentage,
+        count: item.count,
+      })),
+    [categoryBreakdown]
+  );
 
   const activeCategoryData = hoveredCategory
     ? doughnutData.find((d) => d.name === hoveredCategory)
     : null;
 
   // Top Merchants in this month
-  const merchantMap: Record<string, { total: number; count: number; category: string }> = {};
-  for (const exp of monthExpenses) {
-    if (!merchantMap[exp.merchant]) {
-      merchantMap[exp.merchant] = { total: 0, count: 0, category: exp.category };
+  const topMerchants = useMemo(() => {
+    const merchantMap: Record<string, { total: number; count: number; category: string }> = {};
+    for (const exp of monthExpenses) {
+      if (!merchantMap[exp.merchant]) {
+        merchantMap[exp.merchant] = { total: 0, count: 0, category: exp.category };
+      }
+      merchantMap[exp.merchant].total += exp.amount;
+      merchantMap[exp.merchant].count += 1;
     }
-    merchantMap[exp.merchant].total += exp.amount;
-    merchantMap[exp.merchant].count += 1;
-  }
-  const topMerchants = Object.entries(merchantMap)
-    .map(([merchant, data]) => ({ merchant, ...data }))
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 5);
+    return Object.entries(merchantMap)
+      .map(([merchant, data]) => ({ merchant, ...data }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 5);
+  }, [monthExpenses]);
 
   // Payment method breakdown
-  const paymentMethodMap: Record<string, number> = {};
-  for (const exp of monthExpenses) {
-    paymentMethodMap[exp.paymentMethod] = (paymentMethodMap[exp.paymentMethod] || 0) + exp.amount;
-  }
-  const paymentMethodsList = Object.entries(paymentMethodMap)
-    .map(([method, amount]) => ({
-      method,
-      amount,
-      percentage: monthSummary.totalSpent > 0 ? (amount / monthSummary.totalSpent) * 100 : 0,
-    }))
-    .sort((a, b) => b.amount - a.amount);
+  const paymentMethodsList = useMemo(() => {
+    const paymentMethodMap: Record<string, number> = {};
+    for (const exp of monthExpenses) {
+      paymentMethodMap[exp.paymentMethod] = (paymentMethodMap[exp.paymentMethod] || 0) + exp.amount;
+    }
+    return Object.entries(paymentMethodMap)
+      .map(([method, amount]) => ({
+        method,
+        amount,
+        percentage: monthSummary.totalSpent > 0 ? (amount / monthSummary.totalSpent) * 100 : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [monthExpenses, monthSummary.totalSpent]);
 
   // Savings Goals calculations with tag-based auto tracking
   const savingsGoals = budgetSettings.savingsGoals || [];
-  const goalsWithSavings = savingsGoals.map((g) => ({
-    goal: g,
-    savings: calculateGoalSavings(g, expenses),
-  }));
-  const totalSaved = goalsWithSavings.reduce((sum, item) => sum + item.savings.totalAmount, 0);
-  const totalTarget = savingsGoals.reduce((sum, g) => sum + g.targetAmount, 0);
-  const overallPercentage = totalTarget > 0 ? (totalSaved / totalTarget) * 100 : 0;
-  const totalRemaining = Math.max(0, totalTarget - totalSaved);
-  const completedGoalsCount = goalsWithSavings.filter((item) => item.savings.isCompleted).length;
+  const {
+    goalsWithSavings,
+    totalSaved,
+    totalTarget,
+    overallPercentage,
+    totalRemaining,
+    completedGoalsCount,
+  } = useMemo(() => {
+    const items = savingsGoals.map((g) => ({
+      goal: g,
+      savings: calculateGoalSavings(g, expenses),
+    }));
+    const saved = items.reduce((sum, item) => sum + item.savings.totalAmount, 0);
+    const target = savingsGoals.reduce((sum, g) => sum + g.targetAmount, 0);
+    const pct = target > 0 ? (saved / target) * 100 : 0;
+    const rem = Math.max(0, target - saved);
+    const completed = items.filter((item) => item.savings.isCompleted).length;
+    return {
+      goalsWithSavings: items,
+      totalSaved: saved,
+      totalTarget: target,
+      overallPercentage: pct,
+      totalRemaining: rem,
+      completedGoalsCount: completed,
+    };
+  }, [savingsGoals, expenses]);
+
+  const monthSpendByCategory = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const exp of monthExpenses) {
+      map[exp.category] = (map[exp.category] || 0) + exp.amount;
+    }
+    return map;
+  }, [monthExpenses]);
+
+  const tagList = useMemo(() => {
+    const tagMap: Record<string, { total: number; count: number }> = {};
+    for (const exp of monthExpenses) {
+      if (exp.tags && exp.tags.length > 0) {
+        for (const t of exp.tags) {
+          if (!tagMap[t]) tagMap[t] = { total: 0, count: 0 };
+          tagMap[t].total += exp.amount;
+          tagMap[t].count += 1;
+        }
+      }
+    }
+    return Object.entries(tagMap)
+      .map(([tag, data]) => ({
+        tag,
+        amount: data.total,
+        count: data.count,
+        percentage: monthSummary.totalSpent > 0 ? (data.total / monthSummary.totalSpent) * 100 : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [monthExpenses, monthSummary.totalSpent]);
 
   const handleQuickAddGoalSavings = (goalId: string, amount: number) => {
     if (!onUpdateBudgetSettings) {
@@ -250,57 +313,8 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
     });
   };
 
-  // Build Cumulative Pacing Curves
+  // Build Cumulative Pacing Curves (Memoized)
   const daysInMonth = monthSummary.daysInMonth;
-  const budget = monthSummary.budget;
-  const dailyPlannedRate = budget / daysInMonth;
-
-  // Actual cumulative spend by day
-  const dailySpendMap: Record<number, number> = {};
-  for (const exp of monthExpenses) {
-    const day = parseInt(exp.date.split('-')[2], 10);
-    dailySpendMap[day] = (dailySpendMap[day] || 0) + exp.amount;
-  }
-
-  // Previous month cumulative spend by day
-  const prevMonthExpenses = expenses.filter((e) => e.date.startsWith(prevYearMonth));
-  const prevDailySpendMap: Record<number, number> = {};
-  for (const exp of prevMonthExpenses) {
-    const day = parseInt(exp.date.split('-')[2], 10);
-    prevDailySpendMap[day] = (prevDailySpendMap[day] || 0) + exp.amount;
-  }
-
-  const pacingData: Array<{
-    day: number;
-    planned: number;
-    actual: number | null;
-    prev: number | null;
-  }> = [];
-
-  let cumActual = 0;
-  let cumPrev = 0;
-  const maxElapsedDay = monthSummary.daysElapsed;
-
-  for (let d = 1; d <= daysInMonth; d++) {
-    const planned = dailyPlannedRate * d;
-    cumPrev += prevDailySpendMap[d] || 0;
-    const prevVal = prevMonthExpenses.length > 0 ? cumPrev : null;
-
-    let actualVal: number | null = null;
-    if (d <= maxElapsedDay) {
-      cumActual += dailySpendMap[d] || 0;
-      actualVal = cumActual;
-    }
-
-    pacingData.push({
-      day: d,
-      planned,
-      actual: actualVal,
-      prev: prevVal,
-    });
-  }
-
-  // SVG Chart Dimensions
   const svgWidth = 700;
   const svgHeight = 220;
   const paddingLeft = 60;
@@ -310,43 +324,111 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
   const chartWidth = svgWidth - paddingLeft - paddingRight;
   const chartHeight = svgHeight - paddingTop - paddingBottom;
 
-  const maxChartValue = Math.max(
-    budget * 1.15,
-    monthSummary.projectedTotal * 1.1,
-    cumActual * 1.1,
-    cumPrev * 1.1,
-    100
-  );
+  const {
+    pacingData,
+    maxChartValue,
+    plannedPoints,
+    prevPoints,
+    actualPoints,
+    actualAreaPath,
+  } = useMemo(() => {
+    const budget = monthSummary.budget;
+    const dailyPlannedRate = budget / daysInMonth;
+
+    const dailySpendMap: Record<number, number> = {};
+    for (const exp of monthExpenses) {
+      const day = parseInt(exp.date.split('-')[2], 10);
+      dailySpendMap[day] = (dailySpendMap[day] || 0) + exp.amount;
+    }
+
+    const prevMonthExpenses = expenses.filter((e) => e.date.startsWith(prevYearMonth));
+    const prevDailySpendMap: Record<number, number> = {};
+    for (const exp of prevMonthExpenses) {
+      const day = parseInt(exp.date.split('-')[2], 10);
+      prevDailySpendMap[day] = (prevDailySpendMap[day] || 0) + exp.amount;
+    }
+
+    const data: Array<{
+      day: number;
+      planned: number;
+      actual: number | null;
+      prev: number | null;
+    }> = [];
+
+    let cumActual = 0;
+    let cumPrev = 0;
+    const maxElapsedDay = monthSummary.daysElapsed;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const planned = dailyPlannedRate * d;
+      cumPrev += prevDailySpendMap[d] || 0;
+      const prevVal = prevMonthExpenses.length > 0 ? cumPrev : null;
+
+      let actualVal: number | null = null;
+      if (d <= maxElapsedDay) {
+        cumActual += dailySpendMap[d] || 0;
+        actualVal = cumActual;
+      }
+
+      data.push({
+        day: d,
+        planned,
+        actual: actualVal,
+        prev: prevVal,
+      });
+    }
+
+    const maxVal = Math.max(
+      budget * 1.15,
+      monthSummary.projectedTotal * 1.1,
+      cumActual * 1.1,
+      cumPrev * 1.1,
+      100
+    );
+
+    const calcX = (day: number) => paddingLeft + ((day - 1) / (daysInMonth - 1)) * chartWidth;
+    const calcY = (val: number) => paddingTop + chartHeight - (val / maxVal) * chartHeight;
+
+    const pPoints = data.map((p) => `${calcX(p.day)},${calcY(p.planned)}`).join(' ');
+    const prPoints = data
+      .filter((p) => p.prev !== null)
+      .map((p) => `${calcX(p.day)},${calcY(p.prev!)}`)
+      .join(' ');
+    const aData = data.filter((p) => p.actual !== null);
+    const aPoints = aData.map((p) => `${calcX(p.day)},${calcY(p.actual!)}`).join(' ');
+
+    let aAreaPath = '';
+    if (aData.length > 0) {
+      const first = aData[0];
+      const last = aData[aData.length - 1];
+      aAreaPath =
+        `M ${calcX(first.day)},${calcY(first.actual!)} ` +
+        aData.map((p) => `L ${calcX(p.day)},${calcY(p.actual!)}`).join(' ') +
+        ` L ${calcX(last.day)},${paddingTop + chartHeight} L ${calcX(first.day)},${paddingTop + chartHeight} Z`;
+    }
+
+    return {
+      pacingData: data,
+      maxChartValue: maxVal,
+      plannedPoints: pPoints,
+      prevPoints: prPoints,
+      actualPoints: aPoints,
+      actualAreaPath: aAreaPath,
+    };
+  }, [
+    expenses,
+    monthExpenses,
+    prevYearMonth,
+    daysInMonth,
+    monthSummary.budget,
+    monthSummary.daysElapsed,
+    monthSummary.projectedTotal,
+    chartWidth,
+    chartHeight,
+  ]);
 
   const getX = (day: number) => paddingLeft + ((day - 1) / (daysInMonth - 1)) * chartWidth;
   const getY = (val: number) => paddingTop + chartHeight - (val / maxChartValue) * chartHeight;
-
-  // Build planned polyline points
-  const plannedPoints = pacingData
-    .map((p) => `${getX(p.day)},${getY(p.planned)}`)
-    .join(' ');
-
-  // Build prev month polyline points
-  const prevPoints = pacingData
-    .filter((p) => p.prev !== null)
-    .map((p) => `${getX(p.day)},${getY(p.prev!)}`)
-    .join(' ');
-
-  // Build actual polyline points
-  const actualPointsData = pacingData.filter((p) => p.actual !== null);
-  const actualPoints = actualPointsData
-    .map((p) => `${getX(p.day)},${getY(p.actual!)}`)
-    .join(' ');
-
-  // Area under actual curve
-  let actualAreaPath = '';
-  if (actualPointsData.length > 0) {
-    const first = actualPointsData[0];
-    const last = actualPointsData[actualPointsData.length - 1];
-    actualAreaPath = `M ${getX(first.day)},${getY(first.actual!)} ` +
-      actualPointsData.map((p) => `L ${getX(p.day)},${getY(p.actual!)}`).join(' ') +
-      ` L ${getX(last.day)},${paddingTop + chartHeight} L ${getX(first.day)},${paddingTop + chartHeight} Z`;
-  }
 
   return (
     <div className="space-y-6">
@@ -884,13 +966,13 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
                     y1={y}
                     x2={svgWidth - paddingRight}
                     y2={y}
-                    stroke={theme === 'light' ? '#e2e8f0' : '#1e293b'}
+                    stroke="var(--chart-grid)"
                     strokeWidth="1"
                   />
                   <text
                     x={paddingLeft - 8}
                     y={y + 4}
-                    fill={theme === 'light' ? '#64748b' : '#64748b'}
+                    fill="#64748b"
                     fontSize="10"
                     textAnchor="end"
                     fontFamily="monospace"
@@ -906,7 +988,7 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
               <path
                 d={actualAreaPath}
                 fill="url(#actualGradient)"
-                opacity={theme === 'light' ? '0.2' : '0.3'}
+                style={{ opacity: 'var(--chart-area-opacity)' }}
               />
             )}
 
@@ -921,7 +1003,7 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
             <polyline
               points={plannedPoints}
               fill="none"
-              stroke={theme === 'light' ? '#94a3b8' : '#64748b'}
+              stroke="var(--chart-planned-stroke)"
               strokeWidth="2"
               strokeDasharray="4 4"
             />
@@ -971,8 +1053,8 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
                       cx={getX(p.day)}
                       cy={getY(p.actual)}
                       r={isHovered ? 5 : 2.5}
-                      fill={isHovered ? '#10b981' : '#10b981'}
-                      stroke={theme === 'light' ? '#ffffff' : '#0f172a'}
+                      fill="#10b981"
+                      stroke="var(--chart-dot-stroke)"
                       strokeWidth="2"
                       pointerEvents="none"
                     />
@@ -1099,8 +1181,7 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
         {/* Goals Grid Cards */}
         {savingsGoals.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-5">
-            {savingsGoals.map((goal) => {
-              const savings = calculateGoalSavings(goal, expenses);
+            {goalsWithSavings.map(({ goal, savings }) => {
               const isAchieved = savings.isCompleted;
               const remaining = Math.max(0, goal.targetAmount - savings.totalAmount);
               const catColors = CATEGORY_COLORS[goal.category];
@@ -1109,10 +1190,7 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
                 ? recurringRules.find((r) => r.id === goal.recurringRuleId)
                 : undefined;
 
-              // Calculate this month's spending in this category to show connection
-              const monthSpendInCat = monthExpenses
-                .filter((e) => e.category === goal.category)
-                .reduce((s, e) => s + e.amount, 0);
+              const monthSpendInCat = monthSpendByCategory[goal.category] || 0;
               const catCap = budgetSettings.categoryBudgets[goal.category];
 
               return (
@@ -1656,6 +1734,7 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
                         outerRadius={88}
                         paddingAngle={3}
                         dataKey="value"
+                        isAnimationActive={false}
                         onMouseEnter={(_, index) =>
                           setHoveredCategory(doughnutData[index]?.name || null)
                         }
@@ -1665,9 +1744,9 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
                           <Cell
                             key={`cell-${index}`}
                             fill={entry.color}
-                            stroke={hoveredCategory === entry.name ? '#10b981' : theme === 'light' ? '#ffffff' : '#0f172a'}
+                            stroke={hoveredCategory === entry.name ? '#10b981' : 'var(--chart-dot-stroke)'}
                             strokeWidth={hoveredCategory === entry.name ? 2 : 1}
-                            className="transition-all cursor-pointer"
+                            className="cursor-pointer"
                           />
                         ))}
                       </Pie>
@@ -1855,64 +1934,39 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = ({
               Spending by Custom Tag / Label
             </h3>
 
-            {(() => {
-              const tagMap: Record<string, { total: number; count: number }> = {};
-              for (const exp of monthExpenses) {
-                if (exp.tags && exp.tags.length > 0) {
-                  for (const t of exp.tags) {
-                    if (!tagMap[t]) tagMap[t] = { total: 0, count: 0 };
-                    tagMap[t].total += exp.amount;
-                    tagMap[t].count += 1;
-                  }
-                }
-              }
-              const tagList = Object.entries(tagMap)
-                .map(([tag, data]) => ({
-                  tag,
-                  amount: data.total,
-                  count: data.count,
-                  percentage: monthSummary.totalSpent > 0 ? (data.total / monthSummary.totalSpent) * 100 : 0,
-                }))
-                .sort((a, b) => b.amount - a.amount);
-
-              if (tagList.length === 0) {
-                return (
-                  <div className="py-6 text-center text-xs text-slate-500">
-                    No tagged transactions this month. Add tags like #Work or #Personal to track custom groupings.
-                  </div>
-                );
-              }
-
-              return (
-                <div className="mt-3 space-y-2.5">
-                  {tagList.map((t) => (
-                    <div key={t.tag} className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold font-mono">
-                          #{t.tag}{' '}
-                          <span className="text-slate-500 font-normal">
-                            ({t.count} {t.count === 1 ? 'item' : 'items'})
-                          </span>
+            {tagList.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                No tagged transactions this month. Add tags like #Work or #Personal to track custom groupings.
+              </div>
+            ) : (
+              <div className="mt-3 space-y-2.5">
+                {tagList.map((t) => (
+                  <div key={t.tag} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold font-mono">
+                        #{t.tag}{' '}
+                        <span className="text-slate-500 font-normal">
+                          ({t.count} {t.count === 1 ? 'item' : 'items'})
                         </span>
-                        <span className="font-mono tabular-nums text-slate-950 dark:text-white font-medium">
-                          {formatCurrency(t.amount, currency)}{' '}
-                          <span className="text-slate-500">({t.percentage.toFixed(0)}%)</span>
-                        </span>
-                      </div>
-                      <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                        <div
-                          className="bg-emerald-500 h-full rounded-full transition-all"
-                          style={{ width: `${t.percentage}%` }}
-                        />
-                      </div>
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-950 dark:text-white font-medium">
+                        {formatCurrency(t.amount, currency)}{' '}
+                        <span className="text-slate-500">({t.percentage.toFixed(0)}%)</span>
+                      </span>
                     </div>
-                  ))}
-                </div>
-              );
-            })()}
+                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="bg-emerald-500 h-full rounded-full"
+                        style={{ width: `${t.percentage}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
     </div>
   );
-};
+});

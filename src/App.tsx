@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Sidebar, AppTab } from './components/Sidebar';
 import { TopNav } from './components/TopNav';
 import { DailyTracker } from './components/DailyTracker';
@@ -88,23 +88,61 @@ export default function App() {
     }
   });
 
-  // Sync theme class to document.documentElement
+  const themeRef = useRef<'dark' | 'light'>(theme);
+  themeRef.current = theme;
+  const themeSwitchRafRef = useRef<number | null>(null);
+
+  // Sync initial theme class on mount
   useEffect(() => {
     try {
-      if (theme === 'dark') {
+      if (themeRef.current === 'dark') {
         document.documentElement.classList.add('dark');
       } else {
         document.documentElement.classList.remove('dark');
       }
-      localStorage.setItem('ledgerpulse_theme_v1', theme);
+    } catch (e) {
+      console.warn('Failed to sync initial theme preference:', e);
+    }
+    return () => {
+      if (themeSwitchRafRef.current !== null) {
+        cancelAnimationFrame(themeSwitchRafRef.current);
+      }
+    };
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const nextTheme: 'dark' | 'light' = themeRef.current === 'dark' ? 'light' : 'dark';
+    themeRef.current = nextTheme;
+    const root = document.documentElement;
+
+    if (themeSwitchRafRef.current !== null) {
+      cancelAnimationFrame(themeSwitchRafRef.current);
+      themeSwitchRafRef.current = null;
+    }
+
+    // Suppress simultaneous multi-element CSS transitions during the atomic theme frame
+    root.classList.add('theme-switching');
+    if (nextTheme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+
+    setTheme(nextTheme);
+
+    try {
+      localStorage.setItem('ledgerpulse_theme_v1', nextTheme);
     } catch (e) {
       console.warn('Failed to persist theme preference:', e);
     }
-  }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
+    themeSwitchRafRef.current = requestAnimationFrame(() => {
+      themeSwitchRafRef.current = requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+        themeSwitchRafRef.current = null;
+      });
+    });
+  }, []);
 
   // Clean up toast timers on unmount
   useEffect(() => {
@@ -135,34 +173,42 @@ export default function App() {
     }
   }, []);
 
+  // Refs for stable callbacks so memoized views skip re-renders on theme/toast changes
+  const expensesRef = useRef(expenses);
+  expensesRef.current = expenses;
+  const budgetSettingsRef = useRef(budgetSettings);
+  budgetSettingsRef.current = budgetSettings;
+  const recurringRulesRef = useRef(recurringRules);
+  recurringRulesRef.current = recurringRules;
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
+  const selectedYearMonthRef = useRef(selectedYearMonth);
+  selectedYearMonthRef.current = selectedYearMonth;
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
+
   // Update Expenses helper
-  const updateExpenses = (newExpenses: Expense[]) => {
+  const updateExpenses = useCallback((newExpenses: Expense[]) => {
     setExpenses(newExpenses);
     saveExpenses(newExpenses);
-  };
+  }, []);
 
   // Update Recurring Rules helper
-  const updateRecurringRules = (newRules: RecurringRule[]) => {
+  const updateRecurringRules = useCallback((newRules: RecurringRule[]) => {
     setRecurringRules(newRules);
     saveRecurringRules(newRules);
-  };
+  }, []);
 
-  const updateBudgetSettings = (newSettings: BudgetSettings) => {
-    setBudgetSettings(newSettings);
-    saveBudgetSettings(newSettings);
-    showToast('Budget settings updated successfully', 'success');
-  };
-
-  const dismissToast = (id: number) => {
+  const dismissToast = useCallback((id: number) => {
     const existingTimer = toastTimersRef.current.get(id);
     if (existingTimer) {
       window.clearTimeout(existingTimer);
       toastTimersRef.current.delete(id);
     }
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
-  const showToast = (
+  const showToast = useCallback((
     message: string,
     type: 'success' | 'info' | 'warning' | 'error' = 'info',
     undoAction?: () => void,
@@ -187,7 +233,13 @@ export default function App() {
       dismissToast(id);
     }, duration);
     toastTimersRef.current.set(id, timerId);
-  };
+  }, [dismissToast]);
+
+  const updateBudgetSettings = useCallback((newSettings: BudgetSettings) => {
+    setBudgetSettings(newSettings);
+    saveBudgetSettings(newSettings);
+    showToast('Budget settings updated successfully', 'success');
+  }, [showToast]);
 
   // Real-time & Periodic Background Budget Threshold Monitor (50%, 75%, 90%)
   const { resetThresholdAlerts } = useBudgetThresholdMonitor({
@@ -240,43 +292,44 @@ export default function App() {
     });
   }, [expenses, globalSearchQuery]);
 
-  // Handlers for Expenses
-  const handleOpenAddExpense = (datePreset?: string) => {
+  // Handlers for Expenses (stable via useCallback)
+  const handleOpenAddExpense = useCallback((datePreset?: string) => {
     setEditingExpense(null);
-    setAddExpenseDefaultDate(datePreset || selectedDate || '2026-10-29');
+    setAddExpenseDefaultDate(datePreset || selectedDateRef.current || '2026-10-29');
     setIsExpenseModalOpen(true);
-  };
+  }, []);
 
-  const handleOpenEditExpense = (expense: Expense) => {
+  const handleOpenEditExpense = useCallback((expense: Expense) => {
     setEditingExpense(expense);
     setIsExpenseModalOpen(true);
-  };
+  }, []);
 
-  const handleSaveExpense = (
+  const handleSaveExpense = useCallback((
     expenseData: Omit<Expense, 'id'>,
     existingId?: string
   ) => {
+    const currExpenses = expensesRef.current;
+    const currBudget = budgetSettingsRef.current;
+    const currRules = recurringRulesRef.current;
+
     if (existingId) {
-      // Edit mode
-      const updated = expenses.map((e) =>
+      const updated = currExpenses.map((e) =>
         e.id === existingId ? { ...expenseData, id: existingId } : e
       );
       updateExpenses(updated);
       showToast(`Updated expense: ${expenseData.merchant}`, 'success');
     } else {
-      // Add mode
       const newExpense: Expense = {
         ...expenseData,
         id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
       };
-      const updated = [newExpense, ...expenses];
+      const updated = [newExpense, ...currExpenses];
       updateExpenses(updated);
       showToast(
-        `Logged ${formatCurrency(newExpense.amount, budgetSettings.currency)} at ${newExpense.merchant}`,
+        `Logged ${formatCurrency(newExpense.amount, currBudget.currency)} at ${newExpense.merchant}`,
         'success'
       );
 
-      // If user chose to repeat this expense and no rule exists for it yet, optionally create recurring rule
       if (expenseData.isRecurring && expenseData.recurrenceFrequency) {
         const newRule: RecurringRule = {
           id: `rule-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -292,57 +345,64 @@ export default function App() {
           lastGeneratedDate: expenseData.date,
           createdAt: new Date().toISOString(),
         };
-        const updatedRules = [newRule, ...recurringRules];
+        const updatedRules = [newRule, ...currRules];
         updateRecurringRules(updatedRules);
       }
     }
-  };
+  }, [updateExpenses, updateRecurringRules, showToast]);
 
-  const handleQuickLogExpense = (expenseData: Omit<Expense, 'id'>) => {
+  const handleQuickLogExpense = useCallback((expenseData: Omit<Expense, 'id'>) => {
+    const currExpenses = expensesRef.current;
+    const currBudget = budgetSettingsRef.current;
     const newExpense: Expense = {
       ...expenseData,
       id: `exp-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
     };
-    const previousList = [...expenses];
-    const updated = [newExpense, ...expenses];
+    const previousList = [...currExpenses];
+    const updated = [newExpense, ...currExpenses];
     updateExpenses(updated);
 
     showToast(
-      `Quick-logged ${expenseData.merchant} (${formatCurrency(expenseData.amount, budgetSettings.currency)})`,
+      `Quick-logged ${expenseData.merchant} (${formatCurrency(expenseData.amount, currBudget.currency)})`,
       'success',
       () => {
         updateExpenses(previousList);
         showToast(`Undid quick-log of ${expenseData.merchant}`, 'info');
       }
     );
-  };
+  }, [updateExpenses, showToast]);
 
-  const handleDeleteExpense = (id: string) => {
-    const expenseToDelete = expenses.find((e) => e.id === id);
+  const handleDeleteExpense = useCallback((id: string) => {
+    const currExpenses = expensesRef.current;
+    const currBudget = budgetSettingsRef.current;
+    const expenseToDelete = currExpenses.find((e) => e.id === id);
     if (!expenseToDelete) return;
 
-    const previousList = [...expenses];
-    const updated = expenses.filter((e) => e.id !== id);
+    const previousList = [...currExpenses];
+    const updated = currExpenses.filter((e) => e.id !== id);
     updateExpenses(updated);
 
     showToast(
-      `Removed ${expenseToDelete.merchant} (${formatCurrency(expenseToDelete.amount, budgetSettings.currency)})`,
+      `Removed ${expenseToDelete.merchant} (${formatCurrency(expenseToDelete.amount, currBudget.currency)})`,
       'info',
       () => {
         updateExpenses(previousList);
         showToast('Expense restored', 'success');
       }
     );
-  };
+  }, [updateExpenses, showToast]);
 
   // Handlers for Recurring Rules
-  const handleSaveRecurringRule = (
+  const handleSaveRecurringRule = useCallback((
     ruleData: Omit<RecurringRule, 'id' | 'createdAt'>,
     existingId?: string
   ): RecurringRule => {
+    const currRules = recurringRulesRef.current;
+    const currExpenses = expensesRef.current;
+
     if (existingId) {
       let savedRule: RecurringRule | undefined;
-      const updated = recurringRules.map((r) => {
+      const updated = currRules.map((r) => {
         if (r.id === existingId) {
           savedRule = { ...ruleData, id: existingId, createdAt: r.createdAt };
           return savedRule;
@@ -358,17 +418,16 @@ export default function App() {
         id: `rule-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         createdAt: new Date().toISOString(),
       };
-      const updated = [newRule, ...recurringRules];
+      const updated = [newRule, ...currRules];
       updateRecurringRules(updated);
 
-      // Immediately process to generate any current entries if needed
       const { newExpenses, generatedCount } = processRecurringRules(
         [newRule],
-        expenses,
+        currExpenses,
         '2026-10-29'
       );
       if (generatedCount > 0) {
-        updateExpenses([...newExpenses, ...expenses]);
+        updateExpenses([...newExpenses, ...currExpenses]);
       }
 
       showToast(
@@ -377,18 +436,20 @@ export default function App() {
       );
       return newRule;
     }
-  };
+  }, [updateRecurringRules, updateExpenses, showToast]);
 
-  const handleDeleteRecurringRule = (id: string) => {
-    const rule = recurringRules.find((r) => r.id === id);
+  const handleDeleteRecurringRule = useCallback((id: string) => {
+    const currRules = recurringRulesRef.current;
+    const rule = currRules.find((r) => r.id === id);
     if (!rule) return;
-    const updated = recurringRules.filter((r) => r.id !== id);
+    const updated = currRules.filter((r) => r.id !== id);
     updateRecurringRules(updated);
     showToast(`Deleted recurring rule for ${rule.merchant}`, 'info');
-  };
+  }, [updateRecurringRules, showToast]);
 
-  const handleToggleRecurringActive = (id: string) => {
-    const updated = recurringRules.map((r) =>
+  const handleToggleRecurringActive = useCallback((id: string) => {
+    const currRules = recurringRulesRef.current;
+    const updated = currRules.map((r) =>
       r.id === id ? { ...r, isActive: !r.isActive } : r
     );
     updateRecurringRules(updated);
@@ -399,17 +460,19 @@ export default function App() {
         : `Paused ${target?.merchant} schedule`,
       'info'
     );
-  };
+  }, [updateRecurringRules, showToast]);
 
-  const handleManualTriggerRecurring = () => {
+  const handleManualTriggerRecurring = useCallback(() => {
+    const currRules = recurringRulesRef.current;
+    const currExpenses = expensesRef.current;
     const { newExpenses, generatedCount, updatedRules } = processRecurringRules(
-      recurringRules,
-      expenses,
+      currRules,
+      currExpenses,
       '2026-10-29'
     );
 
     if (generatedCount > 0) {
-      updateExpenses([...newExpenses, ...expenses]);
+      updateExpenses([...newExpenses, ...currExpenses]);
       updateRecurringRules(updatedRules);
       showToast(
         `Successfully generated ${generatedCount} recurring ${generatedCount === 1 ? 'entry' : 'entries'}`,
@@ -418,14 +481,14 @@ export default function App() {
     } else {
       showToast('All recurring schedules are up to date. No entries needed.', 'info');
     }
-  };
+  }, [updateExpenses, updateRecurringRules, showToast]);
 
-  const handleExportCsvAction = () => {
-    exportToCsv(expenses, budgetSettings.currency);
+  const handleExportCsvAction = useCallback(() => {
+    exportToCsv(expensesRef.current, budgetSettingsRef.current.currency);
     showToast('Exported expense ledger with tags and repeats to CSV', 'success');
-  };
+  }, [showToast]);
 
-  const handleResetData = () => {
+  const handleResetData = useCallback(() => {
     if (window.confirm('Reset all expenses, recurring rules, and targets to original sample values?')) {
       resetThresholdAlerts();
       updateExpenses(SAMPLE_EXPENSES);
@@ -436,37 +499,96 @@ export default function App() {
       setSelectedDate('2026-10-29');
       showToast('Reset to original sample data', 'info');
     }
-  };
+  }, [resetThresholdAlerts, updateExpenses, updateRecurringRules, showToast]);
 
-  const handleSelectYearMonth = (ym: string) => {
+  const handleSelectYearMonth = useCallback((ym: string) => {
     setSelectedYearMonth(ym);
-    if (!selectedDate.startsWith(ym)) {
+    if (!selectedDateRef.current.startsWith(ym)) {
       setSelectedDate(`${ym}-01`);
     }
-  };
+  }, []);
 
-  const handleSelectDate = (dateStr: string) => {
+  const handleSelectDate = useCallback((dateStr: string) => {
     setSelectedDate(dateStr);
     const ym = dateStr.slice(0, 7);
-    if (ym !== selectedYearMonth) {
+    if (ym !== selectedYearMonthRef.current) {
       setSelectedYearMonth(ym);
     }
-  };
+  }, []);
 
-  const handleOpenBudgetModal = (tab: 'budget' | 'goals' | 'assistant' = 'budget') => {
+  const handleOpenBudgetModal = useCallback((tab: 'budget' | 'goals' | 'assistant' = 'budget') => {
     setBudgetModalInitialTab(tab);
     setIsBudgetModalOpen(true);
-  };
+  }, []);
 
-  const handleOpenPdfModal = (period: PdfReportPeriod = 'monthly', yearMonth?: string) => {
+  const handleOpenPdfModal = useCallback((period: PdfReportPeriod = 'monthly', yearMonth?: string) => {
     setPdfModalInitialPeriod(period);
     if (yearMonth) {
       setPdfModalInitialYearMonth(yearMonth);
     } else {
-      setPdfModalInitialYearMonth(selectedYearMonth || '2026-10');
+      setPdfModalInitialYearMonth(selectedYearMonthRef.current || '2026-10');
     }
     setIsPdfModalOpen(true);
-  };
+  }, []);
+
+  const handleToggleSidebarCollapse = useCallback(() => {
+    setIsSidebarCollapsed((prev) => !prev);
+  }, []);
+
+  const handleOpenMobileSidebar = useCallback(() => {
+    setIsMobileSidebarOpen(true);
+  }, []);
+
+  const handleCloseMobileSidebar = useCallback(() => {
+    setIsMobileSidebarOpen(false);
+  }, []);
+
+  const handleOpenDefaultAddExpense = useCallback(() => {
+    handleOpenAddExpense();
+  }, [handleOpenAddExpense]);
+
+  const handleOpenDefaultBudgetModal = useCallback(() => {
+    handleOpenBudgetModal('budget');
+  }, [handleOpenBudgetModal]);
+
+  const handleOpenDefaultPdfModal = useCallback(() => {
+    handleOpenPdfModal('monthly');
+  }, [handleOpenPdfModal]);
+
+  const handleOpenContextualPdfModal = useCallback(() => {
+    handleOpenPdfModal(currentTabRef.current === 'daily' ? 'weekly' : 'monthly');
+  }, [handleOpenPdfModal]);
+
+  const handleMonthlyPdfExport = useCallback((p?: PdfReportPeriod, ym?: string) => {
+    handleOpenPdfModal(p || 'monthly', ym);
+  }, [handleOpenPdfModal]);
+
+  const handleOpenShortcuts = useCallback(() => {
+    setIsShortcutsModalOpen(true);
+  }, []);
+
+  const handleCloseShortcuts = useCallback(() => {
+    setIsShortcutsModalOpen(false);
+  }, []);
+
+  const handleCloseExpenseModal = useCallback(() => {
+    setIsExpenseModalOpen(false);
+  }, []);
+
+  const handleCloseBudgetModal = useCallback(() => {
+    setIsBudgetModalOpen(false);
+  }, []);
+
+  const handleClosePdfModal = useCallback(() => {
+    setIsPdfModalOpen(false);
+  }, []);
+
+  const handlePdfExportSuccess = useCallback((filename: string, count: number, total: number) => {
+    showToast(
+      `Downloaded ${filename} (${count} records, ${formatCurrency(total, budgetSettingsRef.current.currency)})`,
+      'success'
+    );
+  }, [showToast]);
 
   const isAnyModalOpen =
     isExpenseModalOpen || isBudgetModalOpen || isPdfModalOpen || isShortcutsModalOpen;
@@ -501,23 +623,28 @@ export default function App() {
     },
   });
 
+  const activeRecurringRulesCount = useMemo(
+    () => recurringRules.filter((r) => r.isActive).length,
+    [recurringRules]
+  );
+
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-sans antialiased selection:bg-emerald-500/20 selection:text-emerald-700 dark:selection:text-emerald-300 transition-colors duration-200">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-sans antialiased selection:bg-emerald-500/20 selection:text-emerald-700 dark:selection:text-emerald-300">
       {/* Collapsible Sidebar */}
       <Sidebar
         currentTab={currentTab}
         onTabChange={setCurrentTab}
         isCollapsed={isSidebarCollapsed}
-        onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        onToggleCollapse={handleToggleSidebarCollapse}
         isMobileOpen={isMobileSidebarOpen}
-        onCloseMobile={() => setIsMobileSidebarOpen(false)}
-        onOpenAddExpense={() => handleOpenAddExpense()}
-        onOpenBudgetModal={() => handleOpenBudgetModal('budget')}
+        onCloseMobile={handleCloseMobileSidebar}
+        onOpenAddExpense={handleOpenDefaultAddExpense}
+        onOpenBudgetModal={handleOpenDefaultBudgetModal}
         onExportCsv={handleExportCsvAction}
-        onOpenPdfExport={() => handleOpenPdfModal('monthly')}
+        onOpenPdfExport={handleOpenDefaultPdfModal}
         onResetData={handleResetData}
         budgetSettings={budgetSettings}
-        activeRecurringRulesCount={recurringRules.filter((r) => r.isActive).length}
+        activeRecurringRulesCount={activeRecurringRulesCount}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -527,9 +654,9 @@ export default function App() {
         {/* Top Contextual Nav with Global Search & PDF Export */}
         <TopNav
           currentTab={currentTab}
-          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
-          onOpenAddExpense={() => handleOpenAddExpense()}
-          onOpenBudgetModal={() => handleOpenBudgetModal('budget')}
+          onOpenMobileSidebar={handleOpenMobileSidebar}
+          onOpenAddExpense={handleOpenDefaultAddExpense}
+          onOpenBudgetModal={handleOpenDefaultBudgetModal}
           currency={budgetSettings.currency}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -538,17 +665,15 @@ export default function App() {
           matchingCount={filteredExpenses.length}
           totalCount={expenses.length}
           filteredExpenses={filteredExpenses}
-          onNavigateToTab={(tab) => setCurrentTab(tab)}
-          onOpenPdfExport={() =>
-            handleOpenPdfModal(currentTab === 'daily' ? 'weekly' : currentTab === 'monthly' ? 'monthly' : 'monthly')
-          }
+          onNavigateToTab={setCurrentTab}
+          onOpenPdfExport={handleOpenContextualPdfModal}
           searchInputRef={globalSearchInputRef}
-          onOpenShortcuts={() => setIsShortcutsModalOpen(true)}
+          onOpenShortcuts={handleOpenShortcuts}
         />
 
         {/* Global Filter Active Indicator Bar */}
         {globalSearchQuery.trim() && (
-          <div className="bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/60 px-4 sm:px-6 lg:px-8 py-2 text-xs flex items-center justify-between gap-3 transition-colors">
+          <div className="bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/60 px-4 sm:px-6 lg:px-8 py-2 text-xs flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <div className="p-1 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 shrink-0">
                 <Search className="w-3.5 h-3.5" />
@@ -591,7 +716,7 @@ export default function App() {
               selectedDate={selectedDate}
               onSelectDate={handleSelectDate}
               budgetSettings={budgetSettings}
-              onAddExpenseForDate={(date) => handleOpenAddExpense(date)}
+              onAddExpenseForDate={handleOpenAddExpense}
               onEditExpense={handleOpenEditExpense}
               onDeleteExpense={handleDeleteExpense}
               onQuickLogExpense={handleQuickLogExpense}
@@ -608,8 +733,7 @@ export default function App() {
               budgetSettings={budgetSettings}
               onOpenBudgetModal={handleOpenBudgetModal}
               onUpdateBudgetSettings={updateBudgetSettings}
-              theme={theme}
-              onOpenPdfExport={(p, ym) => handleOpenPdfModal(p || 'monthly', ym)}
+              onOpenPdfExport={handleMonthlyPdfExport}
               recurringRules={recurringRules}
             />
           )}
@@ -620,9 +744,9 @@ export default function App() {
               budgetSettings={budgetSettings}
               onEditExpense={handleOpenEditExpense}
               onDeleteExpense={handleDeleteExpense}
-              onAddExpense={() => handleOpenAddExpense()}
+              onAddExpense={handleOpenDefaultAddExpense}
               onExportCsv={handleExportCsvAction}
-              onOpenPdfExport={() => handleOpenPdfModal('monthly')}
+              onOpenPdfExport={handleOpenDefaultPdfModal}
             />
           )}
 
@@ -645,14 +769,13 @@ export default function App() {
               selectedYearMonth={selectedYearMonth}
               onSelectYearMonth={handleSelectYearMonth}
               onOpenBudgetModal={handleOpenBudgetModal}
-              theme={theme}
               recurringRules={recurringRules}
             />
           )}
         </main>
 
         {/* Footer */}
-        <footer className="border-t border-slate-200 dark:border-slate-900 bg-white dark:bg-slate-950 py-5 text-center text-xs text-slate-500 transition-colors">
+        <footer className="border-t border-slate-200 dark:border-slate-900 bg-white dark:bg-slate-950 py-5 text-center text-xs text-slate-500">
           <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-slate-800 dark:text-slate-400">LedgerPulse</span>
@@ -663,7 +786,7 @@ export default function App() {
             <div className="flex items-center gap-4 text-slate-600 dark:text-slate-500 flex-wrap justify-center">
               <button
                 type="button"
-                onClick={() => setIsShortcutsModalOpen(true)}
+                onClick={handleOpenShortcuts}
                 className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors flex items-center gap-1"
                 title="Keyboard Shortcuts (?)"
               >
@@ -673,7 +796,7 @@ export default function App() {
               <span>·</span>
               <button
                 type="button"
-                onClick={() => handleOpenPdfModal('monthly')}
+                onClick={handleOpenDefaultPdfModal}
                 className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors flex items-center gap-1 font-medium"
               >
                 <FileDown className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -690,7 +813,7 @@ export default function App() {
               <span>·</span>
               <button
                 type="button"
-                onClick={() => exportToJson(expenses, budgetSettings, recurringRules)}
+                onClick={() => exportToJson(expensesRef.current, budgetSettingsRef.current, recurringRulesRef.current)}
                 className="hover:text-slate-900 dark:hover:text-slate-300 transition-colors"
               >
                 Backup JSON
@@ -711,7 +834,7 @@ export default function App() {
       {/* Expense Modal (Add / Edit) */}
       <ExpenseModal
         isOpen={isExpenseModalOpen}
-        onClose={() => setIsExpenseModalOpen(false)}
+        onClose={handleCloseExpenseModal}
         onSave={handleSaveExpense}
         editingExpense={editingExpense}
         defaultDate={addExpenseDefaultDate}
@@ -724,7 +847,7 @@ export default function App() {
       {/* Budget & Target Modal */}
       <BudgetModal
         isOpen={isBudgetModalOpen}
-        onClose={() => setIsBudgetModalOpen(false)}
+        onClose={handleCloseBudgetModal}
         budgetSettings={budgetSettings}
         onSaveSettings={updateBudgetSettings}
         initialTab={budgetModalInitialTab}
@@ -737,20 +860,18 @@ export default function App() {
       {/* Spending Statement PDF Export Modal */}
       <PdfExportModal
         isOpen={isPdfModalOpen}
-        onClose={() => setIsPdfModalOpen(false)}
+        onClose={handleClosePdfModal}
         expenses={expenses}
         budgetSettings={budgetSettings}
         initialPeriod={pdfModalInitialPeriod}
         initialYearMonth={pdfModalInitialYearMonth}
-        onExportSuccess={(filename, count, total) => {
-          showToast(`Downloaded ${filename} (${count} records, ${formatCurrency(total, budgetSettings.currency)})`, 'success');
-        }}
+        onExportSuccess={handlePdfExportSuccess}
       />
 
       {/* Power-User Keyboard Shortcuts Guide Modal */}
       <KeyboardShortcutsModal
         isOpen={isShortcutsModalOpen}
-        onClose={() => setIsShortcutsModalOpen(false)}
+        onClose={handleCloseShortcuts}
       />
 
       {/* Toast Notification Stack */}

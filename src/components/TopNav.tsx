@@ -77,7 +77,7 @@ function highlightQuery(text: string, query: string) {
   );
 }
 
-export const TopNav: React.FC<TopNavProps> = ({
+export const TopNav: React.FC<TopNavProps> = React.memo(({
   currentTab,
   onOpenMobileSidebar,
   onOpenAddExpense,
@@ -133,7 +133,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   }, []);
 
   return (
-    <header className="border-b border-slate-200 dark:border-slate-800/80 bg-white/85 dark:bg-slate-950/80 backdrop-blur-md sticky top-0 z-30 transition-colors duration-200">
+    <header className="border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xs sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left: Mobile Menu Toggle & Breadcrumbs */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
@@ -177,7 +177,7 @@ export const TopNav: React.FC<TopNavProps> = ({
               }}
               onFocus={() => setIsFocused(true)}
               placeholder="Search merchant, category, note..."
-              className="w-full bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-lg pl-9 pr-14 sm:pr-24 py-1.5 sm:py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 transition-all shadow-2xs"
+              className="w-full bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-lg pl-9 pr-14 sm:pr-24 py-1.5 sm:py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 transition-[border-color,box-shadow] shadow-2xs"
               aria-label="Global expense search"
             />
 
@@ -396,4 +396,4 @@ export const TopNav: React.FC<TopNavProps> = ({
       </div>
     </header>
   );
-};
+});

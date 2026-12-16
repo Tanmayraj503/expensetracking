@@ -95,7 +95,7 @@ const SAMPLE_RECEIPTS: SampleReceipt[] = [
   },
 ];
 
-export const ExpenseModal: React.FC<ExpenseModalProps> = ({
+export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
   isOpen,
   onClose,
   onSave,
@@ -1422,4 +1422,4 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       </div>
     </div>
   );
-};
+});

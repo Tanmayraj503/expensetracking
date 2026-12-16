@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Calendar,
   ChevronLeft,
@@ -55,7 +55,7 @@ interface DailyTrackerProps {
   recurringRules?: RecurringRule[];
 }
 
-export const DailyTracker: React.FC<DailyTrackerProps> = ({
+export const DailyTracker: React.FC<DailyTrackerProps> = React.memo(({
   expenses,
   selectedYearMonth,
   selectedDate,
@@ -193,48 +193,71 @@ export const DailyTracker: React.FC<DailyTrackerProps> = ({
 
   const dailyTarget = budgetSettings.dailyTarget;
   const currency = budgetSettings.currency;
+  const todayDateStr = '2026-10-29';
 
-  const dailySummaries = calculateDailySummaries(expenses, selectedYearMonth, dailyTarget);
-  const maxDaySpend = Math.max(
-    dailyTarget * 1.5,
-    ...dailySummaries.map((d) => d.total)
+  const dailySummaries = useMemo(
+    () => calculateDailySummaries(expenses, selectedYearMonth, dailyTarget),
+    [expenses, selectedYearMonth, dailyTarget]
+  );
+
+  const maxDaySpend = useMemo(
+    () => Math.max(dailyTarget * 1.5, ...dailySummaries.map((d) => d.total)),
+    [dailyTarget, dailySummaries]
   );
 
   // Selected day's data
-  const selectedDaySummary = dailySummaries.find((d) => d.date === selectedDate) || {
-    date: selectedDate,
-    dayOfMonth: parseInt(selectedDate.split('-')[2] || '1', 10),
-    total: 0,
-    count: 0,
-    isToday: selectedDate === '2026-10-29',
-    isPastOrToday: true,
-    isFuture: false,
-    isOverTarget: false,
-  };
+  const selectedDaySummary = useMemo(
+    () =>
+      dailySummaries.find((d) => d.date === selectedDate) || {
+        date: selectedDate,
+        dayOfMonth: parseInt(selectedDate.split('-')[2] || '1', 10),
+        total: 0,
+        count: 0,
+        isToday: selectedDate === todayDateStr,
+        isPastOrToday: true,
+        isFuture: false,
+        isOverTarget: false,
+      },
+    [dailySummaries, selectedDate]
+  );
 
-  const selectedDayExpenses = expenses
-    .filter((e) => e.date === selectedDate)
-    .sort((a, b) => b.time.localeCompare(a.time));
+  const selectedDayExpenses = useMemo(
+    () =>
+      expenses
+        .filter((e) => e.date === selectedDate)
+        .sort((a, b) => b.time.localeCompare(a.time)),
+    [expenses, selectedDate]
+  );
 
-  // Current today metrics
-  const todayDateStr = '2026-10-29';
-  const todaySummary = dailySummaries.find((d) => d.date === todayDateStr);
-  const todayTotal = todaySummary ? todaySummary.total : 0;
-  const todayRemaining = dailyTarget - todayTotal;
+  // Current today & month-to-date metrics
+  const {
+    todayTotal,
+    todayRemaining,
+    daysElapsed,
+    dailyAverageThisMonth,
+    zeroSpendDaysCount,
+    peakDay,
+  } = useMemo(() => {
+    const todaySum = dailySummaries.find((d) => d.date === todayDateStr);
+    const tTotal = todaySum ? todaySum.total : 0;
+    const tRemaining = dailyTarget - tTotal;
 
-  // Month-to-date average
-  const pastDaysWithSpend = dailySummaries.filter((d) => d.isPastOrToday);
-  const totalMonthSpentSoFar = pastDaysWithSpend.reduce((sum, d) => sum + d.total, 0);
-  const daysElapsed = Math.max(1, pastDaysWithSpend.length);
-  const dailyAverageThisMonth = totalMonthSpentSoFar / daysElapsed;
+    const pastDays = dailySummaries.filter((d) => d.isPastOrToday);
+    const totalSpentSoFar = pastDays.reduce((sum, d) => sum + d.total, 0);
+    const elapsed = Math.max(1, pastDays.length);
+    const avgThisMonth = totalSpentSoFar / elapsed;
+    const zeroDays = pastDays.filter((d) => d.total === 0).length;
+    const peak = [...pastDays].sort((a, b) => b.total - a.total)[0];
 
-  // Zero-spend days
-  const zeroSpendDaysCount = pastDaysWithSpend.filter((d) => d.total === 0).length;
-
-  // Peak spend day
-  const peakDay = [...dailySummaries]
-    .filter((d) => d.isPastOrToday)
-    .sort((a, b) => b.total - a.total)[0];
+    return {
+      todayTotal: tTotal,
+      todayRemaining: tRemaining,
+      daysElapsed: elapsed,
+      dailyAverageThisMonth: avgThisMonth,
+      zeroSpendDaysCount: zeroDays,
+      peakDay: peak,
+    };
+  }, [dailySummaries, dailyTarget]);
 
   // Navigation handlers for selected day
   const handlePrevDay = () => {
@@ -267,22 +290,40 @@ export const DailyTracker: React.FC<DailyTrackerProps> = ({
 
   // Portfolio Savings Goals summary for main dashboard progress bar
   const savingsGoals = budgetSettings.savingsGoals || [];
-  const goalSummaries = savingsGoals.map((goal) => ({
-    goal,
-    savings: calculateGoalSavings(goal, expenses),
-    linkedRule: goal.recurringRuleId
-      ? recurringRules.find((r) => r.id === goal.recurringRuleId)
-      : undefined,
-  }));
-  const totalSavingsSaved = goalSummaries.reduce((sum, item) => sum + item.savings.totalSaved, 0);
-  const totalSavingsTarget = savingsGoals.reduce((sum, g) => sum + Math.max(0, g.targetAmount), 0);
-  const totalSavingsPercent =
-    totalSavingsTarget > 0
-      ? Math.min(100, Math.round((totalSavingsSaved / totalSavingsTarget) * 1000) / 10)
-      : 0;
-  const totalSavingsRemaining = Math.max(0, totalSavingsTarget - totalSavingsSaved);
-  const completedGoalsCount = goalSummaries.filter((item) => item.savings.isCompleted).length;
-  const linkedRecurringCount = goalSummaries.filter((item) => Boolean(item.linkedRule)).length;
+  const {
+    goalSummaries,
+    totalSavingsSaved,
+    totalSavingsTarget,
+    totalSavingsPercent,
+    totalSavingsRemaining,
+    completedGoalsCount,
+    linkedRecurringCount,
+  } = useMemo(() => {
+    const summaries = savingsGoals.map((goal) => ({
+      goal,
+      savings: calculateGoalSavings(goal, expenses),
+      linkedRule: goal.recurringRuleId
+        ? recurringRules.find((r) => r.id === goal.recurringRuleId)
+        : undefined,
+    }));
+    const saved = summaries.reduce((sum, item) => sum + item.savings.totalSaved, 0);
+    const target = savingsGoals.reduce((sum, g) => sum + Math.max(0, g.targetAmount), 0);
+    const percent =
+      target > 0 ? Math.min(100, Math.round((saved / target) * 1000) / 10) : 0;
+    const remaining = Math.max(0, target - saved);
+    const completed = summaries.filter((item) => item.savings.isCompleted).length;
+    const linked = summaries.filter((item) => Boolean(item.linkedRule)).length;
+
+    return {
+      goalSummaries: summaries,
+      totalSavingsSaved: saved,
+      totalSavingsTarget: target,
+      totalSavingsPercent: percent,
+      totalSavingsRemaining: remaining,
+      completedGoalsCount: completed,
+      linkedRecurringCount: linked,
+    };
+  }, [savingsGoals, expenses, recurringRules]);
 
   return (
     <div className="space-y-6">
@@ -391,7 +432,7 @@ export const DailyTracker: React.FC<DailyTrackerProps> = ({
       </div>
 
       {/* Total Savings Goals Progress Bar on Main Dashboard */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs transition-colors">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20 shrink-0">
@@ -530,7 +571,7 @@ export const DailyTracker: React.FC<DailyTrackerProps> = ({
       </div>
 
       {/* Frequent Expenses Quick-Log Section */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs transition-colors">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20 shrink-0">
@@ -587,7 +628,7 @@ export const DailyTracker: React.FC<DailyTrackerProps> = ({
               return (
                 <div
                   key={preset.id}
-                  className="group relative flex flex-col justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:bg-white dark:hover:bg-slate-800/70 hover:border-emerald-500/50 dark:hover:border-emerald-500/50 hover:shadow-sm transition-all"
+                  className="group relative flex flex-col justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:bg-white dark:hover:bg-slate-800/70 hover:border-emerald-500/50 dark:hover:border-emerald-500/50 hover:shadow-sm transition-[border-color,box-shadow]"
                 >
                   {/* Delete button on hover */}
                   <button
@@ -766,12 +807,12 @@ export const DailyTracker: React.FC<DailyTrackerProps> = ({
                       onClick={() => onSelectDate(day.date)}
                       onMouseEnter={() => setHoveredDay(day)}
                       onMouseLeave={() => setHoveredDay(null)}
-                      className={`flex-1 flex flex-col items-center justify-end h-full group focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 rounded-t transition-all ${
+                      className={`flex-1 flex flex-col items-center justify-end h-full group focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 rounded-t ${
                         isSelected ? 'ring-2 ring-emerald-500 bg-slate-100/60 dark:bg-slate-800/40' : ''
                       }`}
                     >
                       <div
-                        className={`w-full rounded-t-sm transition-all ${barBg} ${
+                        className={`w-full rounded-t-sm transition-colors ${barBg} ${
                           isSelected ? 'shadow-sm' : ''
                         }`}
                         style={{ height: `${barHeightPercent}%` }}
@@ -1185,4 +1226,4 @@ export const DailyTracker: React.FC<DailyTrackerProps> = ({
       />
     </div>
   );
-};
+});

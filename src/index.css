@@ -2,6 +2,42 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  color-scheme: light;
+  --chart-grid: #e2e8f0;
+  --chart-axis: #64748b;
+  --chart-axis-line: #cbd5e1;
+  --chart-dot-stroke: #ffffff;
+  --chart-planned-stroke: #94a3b8;
+  --chart-muted-bar: #94a3b8;
+  --chart-cursor: rgba(148, 163, 184, 0.12);
+  --chart-area-opacity: 0.2;
+  --chart-target-label: #b45309;
+  --chart-over-label: #e11d48;
+}
+
+.dark {
+  color-scheme: dark;
+  --chart-grid: #1e293b;
+  --chart-axis: #94a3b8;
+  --chart-axis-line: #334155;
+  --chart-dot-stroke: #0f172a;
+  --chart-planned-stroke: #64748b;
+  --chart-muted-bar: #475569;
+  --chart-cursor: rgba(148, 163, 184, 0.08);
+  --chart-area-opacity: 0.3;
+  --chart-target-label: #fbbf24;
+  --chart-over-label: #fb7185;
+}
+
+/* Suppress multi-frame CSS transitions during atomic theme toggling for instant 60+fps switches */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition-property: none !important;
+  transition-duration: 0s !important;
+}
+
 @layer base {
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
