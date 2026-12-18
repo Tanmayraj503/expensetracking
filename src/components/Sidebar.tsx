@@ -16,6 +16,7 @@ import {
   Moon,
   FileDown,
   Target,
+  Upload,
 } from 'lucide-react';
 import { BudgetSettings, RecurringRule } from '../types';
 
@@ -31,6 +32,7 @@ interface SidebarProps {
   onOpenAddExpense: () => void;
   onOpenBudgetModal: () => void;
   onExportCsv: () => void;
+  onOpenImport?: () => void;
   onOpenPdfExport?: () => void;
   onResetData: () => void;
   budgetSettings: BudgetSettings;
@@ -50,6 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onOpenAddExpense,
   onOpenBudgetModal,
   onExportCsv,
+  onOpenImport,
   onOpenPdfExport,
   onResetData,
   budgetSettings,
@@ -305,6 +308,23 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <Download className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
           {!isCollapsed && <span className="truncate">Export CSV</span>}
         </button>
+
+        {onOpenImport && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenImport();
+              onCloseMobile();
+            }}
+            className={`w-full flex items-center gap-3 rounded-lg text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/50 transition-colors ${
+              isCollapsed ? 'p-2.5 justify-center' : 'px-3 py-2'
+            }`}
+            title="Import bank CSV statement or restore JSON backup"
+          >
+            <Upload className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
+            {!isCollapsed && <span className="truncate font-medium">Import / Restore</span>}
+          </button>
+        )}
 
         <button
           type="button"

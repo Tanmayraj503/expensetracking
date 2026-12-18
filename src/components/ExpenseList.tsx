@@ -19,6 +19,7 @@ import {
   Check,
   FileText,
   FileDown,
+  Upload,
 } from 'lucide-react';
 import { Expense, ExpenseCategory, BudgetSettings } from '../types';
 import { CATEGORIES, CATEGORY_COLORS, PAYMENT_METHODS } from '../data/sampleExpenses';
@@ -57,6 +58,7 @@ interface ExpenseListProps {
   onDeleteExpense: (id: string) => void;
   onAddExpense: () => void;
   onExportCsv: () => void;
+  onOpenImportCsv?: () => void;
   onOpenPdfExport?: () => void;
 }
 
@@ -67,6 +69,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = React.memo(({
   onDeleteExpense,
   onAddExpense,
   onExportCsv,
+  onOpenImportCsv,
   onOpenPdfExport,
 }) => {
   // Search & Filter State
@@ -348,7 +351,19 @@ export const ExpenseList: React.FC<ExpenseListProps> = React.memo(({
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center flex-wrap gap-2">
+            {onOpenImportCsv && (
+              <button
+                type="button"
+                onClick={onOpenImportCsv}
+                className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                title="Import bank CSV statement or restore JSON backup"
+              >
+                <Upload className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                <span>Import CSV</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onExportCsv}

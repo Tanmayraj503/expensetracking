@@ -11,10 +11,12 @@ import { InsightsView } from './components/InsightsView';
 import { ExpenseModal } from './components/ExpenseModal';
 import { BudgetModal } from './components/BudgetModal';
 import { PdfExportModal } from './components/PdfExportModal';
+import { DataImportModal, ImportModalTab } from './components/DataImportModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useBudgetThresholdMonitor } from './hooks/useBudgetThresholdMonitor';
 import { PdfReportPeriod } from './utils/pdfGenerator';
+import { getExpenseDuplicateKey } from './utils/importer';
 import { Expense, BudgetSettings, RecurringRule } from './types';
 import {
   loadExpenses,
@@ -61,6 +63,10 @@ export default function App() {
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [pdfModalInitialPeriod, setPdfModalInitialPeriod] = useState<PdfReportPeriod>('monthly');
   const [pdfModalInitialYearMonth, setPdfModalInitialYearMonth] = useState<string>(() => getCurrentYearMonth());
+
+  // Data Import / Backup Restore Modal State
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importModalInitialTab, setImportModalInitialTab] = useState<ImportModalTab>('csv');
 
   // Keyboard Shortcuts Modal & Global Search Ref
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
@@ -668,6 +674,130 @@ export default function App() {
     setIsPdfModalOpen(false);
   }, []);
 
+  const handleOpenImportModal = useCallback((tab: ImportModalTab = 'csv') => {
+    setImportModalInitialTab(tab);
+    setIsImportModalOpen(true);
+  }, []);
+
+  const handleOpenDefaultImportModal = useCallback(() => {
+    handleOpenImportModal('csv');
+  }, [handleOpenImportModal]);
+
+  const handleOpenJsonRestoreModal = useCallback(() => {
+    handleOpenImportModal('json');
+  }, [handleOpenImportModal]);
+
+  const handleCloseImportModal = useCallback(() => {
+    setIsImportModalOpen(false);
+  }, []);
+
+  const handleImportExpenses = useCallback(
+    (newExpenses: Expense[], sourceLabel: string) => {
+      if (newExpenses.length === 0) return;
+      const prevExpenses = expensesRef.current;
+      const merged = [...newExpenses, ...prevExpenses];
+      updateExpenses(merged);
+      showToast(
+        `Imported ${newExpenses.length} ${newExpenses.length === 1 ? 'transaction' : 'transactions'} from ${sourceLabel}`,
+        'success',
+        () => {
+          updateExpenses(prevExpenses);
+          showToast('Undid CSV import', 'info');
+        },
+        { durationMs: 7000 }
+      );
+    },
+    [updateExpenses, showToast]
+  );
+
+  const handleRestoreBackup = useCallback(
+    (
+      payload: {
+        expenses: Expense[];
+        recurringRules: RecurringRule[];
+        budgetSettings: Partial<BudgetSettings> | null;
+      },
+      mode: 'merge' | 'replace'
+    ) => {
+      const prevExpenses = expensesRef.current;
+      const prevRules = recurringRulesRef.current;
+      const prevBudget = budgetSettingsRef.current;
+
+      const applyBudgetSilent = (next: BudgetSettings) => {
+        setBudgetSettings(next);
+        saveBudgetSettings(next);
+      };
+
+      let message = '';
+
+      if (mode === 'replace') {
+        updateExpenses(payload.expenses);
+        updateRecurringRules(payload.recurringRules);
+        if (payload.budgetSettings) {
+          applyBudgetSilent({
+            ...prevBudget,
+            ...payload.budgetSettings,
+          });
+        }
+        message = `Restored backup (${payload.expenses.length} expenses, ${payload.recurringRules.length} recurring rules)`;
+      } else {
+        const seenKeys = new Set(
+          prevExpenses.map((e) => getExpenseDuplicateKey(e.date, e.merchant, e.amount))
+        );
+        const uniqueNewExpenses: Expense[] = [];
+        for (const item of payload.expenses) {
+          const key = getExpenseDuplicateKey(item.date, item.merchant, item.amount);
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            uniqueNewExpenses.push(item);
+          }
+        }
+        const mergedExpenses = [...uniqueNewExpenses, ...prevExpenses];
+        updateExpenses(mergedExpenses);
+
+        const existingRuleIds = new Set(prevRules.map((r) => r.id));
+        const uniqueNewRules = payload.recurringRules.filter((r) => !existingRuleIds.has(r.id));
+        const mergedRules = [...prevRules, ...uniqueNewRules];
+        if (uniqueNewRules.length > 0) {
+          updateRecurringRules(mergedRules);
+        }
+
+        let addedGoalsCount = 0;
+        const incomingGoals = payload.budgetSettings?.savingsGoals;
+        if (Array.isArray(incomingGoals) && incomingGoals.length > 0) {
+          const existingGoals = prevBudget.savingsGoals || [];
+          const existingGoalIds = new Set(existingGoals.map((g) => g.id));
+          const uniqueNewGoals = incomingGoals.filter((g) => !existingGoalIds.has(g.id));
+          if (uniqueNewGoals.length > 0) {
+            addedGoalsCount = uniqueNewGoals.length;
+            applyBudgetSilent({
+              ...prevBudget,
+              savingsGoals: [...existingGoals, ...uniqueNewGoals],
+            });
+          }
+        }
+
+        const parts = [`${uniqueNewExpenses.length} expenses`];
+        if (uniqueNewRules.length > 0) parts.push(`${uniqueNewRules.length} rules`);
+        if (addedGoalsCount > 0) parts.push(`${addedGoalsCount} goals`);
+        message = `Merged backup (+${parts.join(', ')})`;
+      }
+
+      showToast(
+        message,
+        'success',
+        () => {
+          updateExpenses(prevExpenses);
+          updateRecurringRules(prevRules);
+          applyBudgetSilent(prevBudget);
+          showToast('Restored previous data snapshot', 'info');
+        },
+        { durationMs: 8000 }
+      );
+    },
+    [updateExpenses, updateRecurringRules, showToast]
+  );
+
   const handlePdfExportSuccess = useCallback((filename: string, count: number, total: number) => {
     showToast(
       `Downloaded ${filename} (${count} records, ${formatCurrency(total, budgetSettingsRef.current.currency)})`,
@@ -676,7 +806,11 @@ export default function App() {
   }, [showToast]);
 
   const isAnyModalOpen =
-    isExpenseModalOpen || isBudgetModalOpen || isPdfModalOpen || isShortcutsModalOpen;
+    isExpenseModalOpen ||
+    isBudgetModalOpen ||
+    isPdfModalOpen ||
+    isImportModalOpen ||
+    isShortcutsModalOpen;
 
   // Global Keyboard Shortcuts Listener
   useKeyboardShortcuts({
@@ -702,6 +836,8 @@ export default function App() {
         setIsBudgetModalOpen(false);
       } else if (isPdfModalOpen) {
         setIsPdfModalOpen(false);
+      } else if (isImportModalOpen) {
+        setIsImportModalOpen(false);
       } else if (isMobileSidebarOpen) {
         setIsMobileSidebarOpen(false);
       }
@@ -731,6 +867,7 @@ export default function App() {
         onOpenAddExpense={handleOpenDefaultAddExpense}
         onOpenBudgetModal={handleOpenDefaultBudgetModal}
         onExportCsv={handleExportCsvAction}
+        onOpenImport={handleOpenDefaultImportModal}
         onOpenPdfExport={handleOpenDefaultPdfModal}
         onResetData={handleResetData}
         budgetSettings={budgetSettings}
@@ -837,6 +974,7 @@ export default function App() {
               onDeleteExpense={handleDeleteExpense}
               onAddExpense={handleOpenDefaultAddExpense}
               onExportCsv={handleExportCsvAction}
+              onOpenImportCsv={handleOpenDefaultImportModal}
               onOpenPdfExport={handleOpenDefaultPdfModal}
             />
           )}
@@ -923,6 +1061,14 @@ export default function App() {
               <span>·</span>
               <button
                 type="button"
+                onClick={handleOpenJsonRestoreModal}
+                className="hover:text-sky-600 dark:hover:text-sky-400 transition-colors"
+              >
+                Import / Restore
+              </button>
+              <span>·</span>
+              <button
+                type="button"
                 onClick={handleResetData}
                 className="hover:text-slate-900 dark:hover:text-slate-300 transition-colors"
               >
@@ -968,6 +1114,17 @@ export default function App() {
         initialPeriod={pdfModalInitialPeriod}
         initialYearMonth={pdfModalInitialYearMonth}
         onExportSuccess={handlePdfExportSuccess}
+      />
+
+      {/* CSV Bank Statement Import & JSON Backup Restore Modal */}
+      <DataImportModal
+        isOpen={isImportModalOpen}
+        onClose={handleCloseImportModal}
+        initialTab={importModalInitialTab}
+        existingExpenses={expenses}
+        budgetSettings={budgetSettings}
+        onImportExpenses={handleImportExpenses}
+        onRestoreBackup={handleRestoreBackup}
       />
 
       {/* Power-User Keyboard Shortcuts Guide Modal */}
