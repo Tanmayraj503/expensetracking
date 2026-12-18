@@ -36,6 +36,8 @@ import {
   calculateGoalBudgetMetrics,
   matchExpenseToGoalTag,
   getRecurringMonthlyEquivalent,
+  getCurrentYearMonth,
+  getTodayDateStr,
 } from '../utils/formatters';
 
 interface BudgetModalProps {
@@ -83,7 +85,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = React.memo(({
   onSaveSettings,
   initialTab = 'budget',
   expenses = [],
-  selectedYearMonth = '2026-10',
+  selectedYearMonth = getCurrentYearMonth(),
   recurringRules = [],
   onSaveRecurringRule,
 }) => {
@@ -127,7 +129,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = React.memo(({
   const [newRuleMerchant, setNewRuleMerchant] = useState('');
   const [newRuleAmount, setNewRuleAmount] = useState('150');
   const [newRuleFrequency, setNewRuleFrequency] = useState<'daily' | 'weekly' | 'monthly'>('monthly');
-  const [newRuleStartDate, setNewRuleStartDate] = useState('2026-10-29');
+  const [newRuleStartDate, setNewRuleStartDate] = useState(() => getTodayDateStr());
   const [newRulePaymentMethod, setNewRulePaymentMethod] = useState<PaymentMethod>('Bank Transfer');
   const [formError, setFormError] = useState<string | null>(null);
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
@@ -199,7 +201,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = React.memo(({
       setNewRuleMerchant('');
       setNewRuleAmount('150');
       setNewRuleFrequency('monthly');
-      setNewRuleStartDate('2026-10-29');
+      setNewRuleStartDate(getTodayDateStr());
       setNewRulePaymentMethod('Bank Transfer');
       setExpandedGoalId(null);
       setEditingInlineCapGoalId(null);
@@ -354,7 +356,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = React.memo(({
     setNewRuleMerchant(defaultName ? `${defaultName} Auto-Save` : '');
     setNewRuleAmount(defaultMonthly || '150');
     setNewRuleFrequency('monthly');
-    setNewRuleStartDate('2026-10-29');
+    setNewRuleStartDate(getTodayDateStr());
     setNewRulePaymentMethod('Bank Transfer');
     setFormError(null);
     setIsGoalFormOpen(true);
@@ -389,7 +391,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = React.memo(({
       goal.monthlyContribution !== undefined ? goal.monthlyContribution.toString() : '150'
     );
     setNewRuleFrequency('monthly');
-    setNewRuleStartDate('2026-10-29');
+    setNewRuleStartDate(getTodayDateStr());
     setNewRulePaymentMethod('Bank Transfer');
     setFormError(null);
     setIsGoalFormOpen(true);
@@ -485,7 +487,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = React.memo(({
         amount: Math.round(ruleAmt * 100) / 100,
         category: goalCategory,
         frequency: newRuleFrequency,
-        startDate: newRuleStartDate || '2026-10-29',
+        startDate: newRuleStartDate || getTodayDateStr(),
         paymentMethod: newRulePaymentMethod,
         isActive: true,
         tags: [chosenTag],

@@ -14,7 +14,15 @@ import {
   PieChart as PieIcon,
 } from 'lucide-react';
 import { Expense, BudgetSettings } from '../types';
-import { formatCurrency, formatMonthYear } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatMonthYear,
+  formatLocalDate,
+  getTodayDateStr,
+  getCurrentYearMonth,
+  getMonthStartDateStr,
+  getPreviousYearMonth,
+} from '../utils/formatters';
 import { generateSpendingsPdf, PdfReportPeriod, formatPdfCurrency } from '../utils/pdfGenerator';
 import { CATEGORY_COLORS } from '../data/sampleExpenses';
 
@@ -34,15 +42,15 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = React.memo(({
   expenses,
   budgetSettings,
   initialPeriod = 'monthly',
-  initialYearMonth = '2026-10',
+  initialYearMonth = getCurrentYearMonth(),
   onExportSuccess,
 }) => {
   const [period, setPeriod] = useState<PdfReportPeriod>(initialPeriod);
   const [selectedMonth, setSelectedMonth] = useState<string>(initialYearMonth);
-  const [selectedYear, setSelectedYear] = useState<string>('2026');
+  const [selectedYear, setSelectedYear] = useState<string>(() => getCurrentYearMonth().slice(0, 4));
   const [weeklyOption, setWeeklyOption] = useState<'current-week' | 'last-7-days' | 'prev-week'>('last-7-days');
-  const [customStartDate, setCustomStartDate] = useState<string>('2026-10-01');
-  const [customEndDate, setCustomEndDate] = useState<string>('2026-10-29');
+  const [customStartDate, setCustomStartDate] = useState<string>(() => getMonthStartDateStr(getCurrentYearMonth()));
+  const [customEndDate, setCustomEndDate] = useState<string>(() => getTodayDateStr());
 
   const [includeCharts, setIncludeCharts] = useState<boolean>(true);
   const [includeCategoryBreakdown, setIncludeCategoryBreakdown] = useState<boolean>(true);
@@ -67,10 +75,11 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = React.memo(({
       }
     });
 
-    // Ensure default anchor periods exist
-    monthsSet.add('2026-10');
-    monthsSet.add('2026-09');
-    yearsSet.add('2026');
+    // Ensure live anchor periods exist
+    const currentYm = getCurrentYearMonth();
+    monthsSet.add(currentYm);
+    monthsSet.add(getPreviousYearMonth(currentYm));
+    yearsSet.add(currentYm.slice(0, 4));
 
     return {
       availableMonths: Array.from(monthsSet).sort().reverse(),
@@ -80,30 +89,43 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = React.memo(({
 
   // Determine computed start and end dates based on selected period
   const { startDate, endDate, periodTitle, periodSubtitle } = useMemo(() => {
+    const todayStr = getTodayDateStr();
+    const currentYm = getCurrentYearMonth();
+    const [ty, tm, td] = todayStr.split('-').map(Number);
+    const todayDate = new Date(ty, tm - 1, td);
+    const fmtShort = (d: Date) =>
+      d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
     if (period === 'weekly') {
       if (weeklyOption === 'current-week') {
-        // Current week (Monday to Sunday containing Oct 29, 2026 -> Oct 26 to Nov 01)
+        const dayOfWeek = todayDate.getDay();
+        const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+        const weekStart = new Date(ty, tm - 1, td + mondayOffset);
+        const weekEnd = new Date(ty, tm - 1, td + mondayOffset + 6);
         return {
-          startDate: '2026-10-26',
-          endDate: '2026-11-01',
+          startDate: formatLocalDate(weekStart),
+          endDate: formatLocalDate(weekEnd),
           periodTitle: 'Weekly Expense Report',
-          periodSubtitle: 'Current Calendar Week (Oct 26 – Nov 01, 2026)',
+          periodSubtitle: `Current Calendar Week (${fmtShort(weekStart)} – ${fmtShort(weekEnd)})`,
         };
       } else if (weeklyOption === 'prev-week') {
-        // Previous week (Oct 19 to Oct 25)
+        const dayOfWeek = todayDate.getDay();
+        const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+        const prevStart = new Date(ty, tm - 1, td + mondayOffset - 7);
+        const prevEnd = new Date(ty, tm - 1, td + mondayOffset - 1);
         return {
-          startDate: '2026-10-19',
-          endDate: '2026-10-25',
+          startDate: formatLocalDate(prevStart),
+          endDate: formatLocalDate(prevEnd),
           periodTitle: 'Weekly Expense Report',
-          periodSubtitle: 'Previous Calendar Week (Oct 19 – Oct 25, 2026)',
+          periodSubtitle: `Previous Calendar Week (${fmtShort(prevStart)} – ${fmtShort(prevEnd)})`,
         };
       } else {
-        // Last 7 days (Oct 23 to Oct 29)
+        const last7Start = new Date(ty, tm - 1, td - 6);
         return {
-          startDate: '2026-10-23',
-          endDate: '2026-10-29',
+          startDate: formatLocalDate(last7Start),
+          endDate: todayStr,
           periodTitle: 'Weekly Expense Report',
-          periodSubtitle: 'Last 7 Days (Oct 23 – Oct 29, 2026)',
+          periodSubtitle: `Last 7 Days (${fmtShort(last7Start)} – ${fmtShort(todayDate)})`,
         };
       }
     }
@@ -132,8 +154,8 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = React.memo(({
     }
 
     // Custom (normalize order if start > end)
-    const rawStart = customStartDate || '2026-10-01';
-    const rawEnd = customEndDate || '2026-10-29';
+    const rawStart = customStartDate || getMonthStartDateStr(currentYm);
+    const rawEnd = customEndDate || todayStr;
     const normStart = rawStart <= rawEnd ? rawStart : rawEnd;
     const normEnd = rawStart <= rawEnd ? rawEnd : rawStart;
     return {

@@ -135,6 +135,10 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers) {
           break;
         case '5':
           e.preventDefault();
+          current.onSwitchTab('goals');
+          break;
+        case '6':
+          e.preventDefault();
           current.onSwitchTab('insights');
           break;
         default:

@@ -6,6 +6,7 @@ import { DailyTracker } from './components/DailyTracker';
 import { MonthlyTracker } from './components/MonthlyTracker';
 import { ExpenseList } from './components/ExpenseList';
 import { RecurringView } from './components/RecurringView';
+import { SavingsGoalsTracker } from './components/SavingsGoalsTracker';
 import { InsightsView } from './components/InsightsView';
 import { ExpenseModal } from './components/ExpenseModal';
 import { BudgetModal } from './components/BudgetModal';
@@ -22,13 +23,14 @@ import {
   saveBudgetSettings,
   loadRecurringRules,
   saveRecurringRules,
-  INITIAL_RECURRING_RULES,
+  getFreshSampleExpenses,
+  getFreshInitialRecurringRules,
+  getFreshDefaultBudgetSettings,
   exportToCsv,
   exportToJson,
 } from './utils/storage';
 import { processRecurringRules } from './utils/recurring';
-import { SAMPLE_EXPENSES, DEFAULT_BUDGET_SETTINGS } from './data/sampleExpenses';
-import { formatCurrency } from './utils/formatters';
+import { formatCurrency, getTodayDateStr, getCurrentYearMonth } from './utils/formatters';
 import { CheckCircle2, Info, AlertCircle, AlertTriangle, X, Search, FileDown, Keyboard } from 'lucide-react';
 
 export default function App() {
@@ -44,21 +46,21 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
-  // Date State (Defaults to Current Date: October 29, 2026)
-  const [selectedYearMonth, setSelectedYearMonth] = useState<string>('2026-10');
-  const [selectedDate, setSelectedDate] = useState<string>('2026-10-29');
+  // Date State (Defaults to live local today)
+  const [selectedYearMonth, setSelectedYearMonth] = useState<string>(() => getCurrentYearMonth());
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateStr());
 
   // Modals & Drawers
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
   const [budgetModalInitialTab, setBudgetModalInitialTab] = useState<'budget' | 'goals' | 'assistant'>('budget');
-  const [addExpenseDefaultDate, setAddExpenseDefaultDate] = useState<string>('2026-10-29');
+  const [addExpenseDefaultDate, setAddExpenseDefaultDate] = useState<string>(() => getTodayDateStr());
 
   // PDF Export Modal State
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [pdfModalInitialPeriod, setPdfModalInitialPeriod] = useState<PdfReportPeriod>('monthly');
-  const [pdfModalInitialYearMonth, setPdfModalInitialYearMonth] = useState<string>('2026-10');
+  const [pdfModalInitialYearMonth, setPdfModalInitialYearMonth] = useState<string>(() => getCurrentYearMonth());
 
   // Keyboard Shortcuts Modal & Global Search Ref
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
@@ -237,7 +239,7 @@ export default function App() {
     const { newExpenses, generatedCount, updatedRules } = processRecurringRules(
       recurringRules,
       expenses,
-      '2026-10-29'
+      getTodayDateStr()
     );
 
     if (generatedCount > 0) {
@@ -375,7 +377,7 @@ export default function App() {
   // Handlers for Expenses (stable via useCallback)
   const handleOpenAddExpense = useCallback((datePreset?: string) => {
     setEditingExpense(null);
-    setAddExpenseDefaultDate(datePreset || selectedDateRef.current || '2026-10-29');
+    setAddExpenseDefaultDate(datePreset || selectedDateRef.current || getTodayDateStr());
     setIsExpenseModalOpen(true);
   }, []);
 
@@ -504,7 +506,7 @@ export default function App() {
       const { newExpenses, generatedCount } = processRecurringRules(
         [newRule],
         currExpenses,
-        '2026-10-29'
+        getTodayDateStr()
       );
       if (generatedCount > 0) {
         updateExpenses([...newExpenses, ...currExpenses]);
@@ -548,7 +550,7 @@ export default function App() {
     const { newExpenses, generatedCount, updatedRules } = processRecurringRules(
       currRules,
       currExpenses,
-      '2026-10-29'
+      getTodayDateStr()
     );
 
     if (generatedCount > 0) {
@@ -569,15 +571,18 @@ export default function App() {
   }, [showToast]);
 
   const handleResetData = useCallback(() => {
-    if (window.confirm('Reset all expenses, recurring rules, and targets to original sample values?')) {
+    if (window.confirm('Reset all expenses, recurring rules, and targets to fresh sample values?')) {
+      const freshExpenses = getFreshSampleExpenses();
+      const freshRules = getFreshInitialRecurringRules();
+      const freshBudget = getFreshDefaultBudgetSettings();
       resetThresholdAlerts();
-      updateExpenses(SAMPLE_EXPENSES);
-      updateRecurringRules(INITIAL_RECURRING_RULES);
-      setBudgetSettings(DEFAULT_BUDGET_SETTINGS);
-      saveBudgetSettings(DEFAULT_BUDGET_SETTINGS);
-      setSelectedYearMonth('2026-10');
-      setSelectedDate('2026-10-29');
-      showToast('Reset to original sample data', 'info');
+      updateExpenses(freshExpenses);
+      updateRecurringRules(freshRules);
+      setBudgetSettings(freshBudget);
+      saveBudgetSettings(freshBudget);
+      setSelectedYearMonth(getCurrentYearMonth());
+      setSelectedDate(getTodayDateStr());
+      showToast('Reset to fresh sample data anchored to today', 'info');
     }
   }, [resetThresholdAlerts, updateExpenses, updateRecurringRules, showToast]);
 
@@ -606,7 +611,7 @@ export default function App() {
     if (yearMonth) {
       setPdfModalInitialYearMonth(yearMonth);
     } else {
-      setPdfModalInitialYearMonth(selectedYearMonthRef.current || '2026-10');
+      setPdfModalInitialYearMonth(selectedYearMonthRef.current || getCurrentYearMonth());
     }
     setIsPdfModalOpen(true);
   }, []);
@@ -708,6 +713,11 @@ export default function App() {
     [recurringRules]
   );
 
+  const activeGoalsCount = useMemo(
+    () => (budgetSettings.savingsGoals || []).length,
+    [budgetSettings.savingsGoals]
+  );
+
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex font-sans antialiased selection:bg-emerald-500/20 selection:text-emerald-700 dark:selection:text-emerald-300">
       {/* Collapsible Sidebar */}
@@ -725,6 +735,7 @@ export default function App() {
         onResetData={handleResetData}
         budgetSettings={budgetSettings}
         activeRecurringRulesCount={activeRecurringRulesCount}
+        activeGoalsCount={activeGoalsCount}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -762,7 +773,7 @@ export default function App() {
                 <span className="font-semibold text-emerald-700 dark:text-emerald-400">Global Search Active:</span>{' '}
                 Filtered by <span className="font-semibold font-mono bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-700">"{globalSearchQuery}"</span> &bull; Showing{' '}
                 <span className="font-bold font-mono text-emerald-700 dark:text-emerald-400">{filteredExpenses.length}</span> of{' '}
-                <span className="font-mono text-slate-500">{expenses.length}</span> expenses in {currentTab === 'daily' ? 'Daily Tracker' : currentTab === 'monthly' ? 'Monthly Tracker' : currentTab === 'ledger' ? 'Ledger' : currentTab === 'insights' ? 'Insights' : currentTab}
+                <span className="font-mono text-slate-500">{expenses.length}</span> expenses in {currentTab === 'daily' ? 'Daily Tracker' : currentTab === 'monthly' ? 'Monthly Tracker' : currentTab === 'ledger' ? 'Ledger' : currentTab === 'goals' ? 'Savings Goals' : currentTab === 'insights' ? 'Insights' : currentTab}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -839,6 +850,17 @@ export default function App() {
               onTriggerGenerate={handleManualTriggerRecurring}
               budgetSettings={budgetSettings}
               availableTags={availableTags}
+            />
+          )}
+
+          {currentTab === 'goals' && (
+            <SavingsGoalsTracker
+              expenses={filteredExpenses}
+              budgetSettings={budgetSettings}
+              onUpdateBudgetSettings={updateBudgetSettings}
+              selectedYearMonth={selectedYearMonth}
+              recurringRules={recurringRules}
+              onSaveRecurringRule={handleSaveRecurringRule}
             />
           )}
 

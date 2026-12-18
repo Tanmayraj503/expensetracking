@@ -15,10 +15,11 @@ import {
   Sun,
   Moon,
   FileDown,
+  Target,
 } from 'lucide-react';
 import { BudgetSettings, RecurringRule } from '../types';
 
-export type AppTab = 'daily' | 'monthly' | 'ledger' | 'recurring' | 'insights';
+export type AppTab = 'daily' | 'monthly' | 'ledger' | 'recurring' | 'goals' | 'insights';
 
 interface SidebarProps {
   currentTab: AppTab;
@@ -34,6 +35,7 @@ interface SidebarProps {
   onResetData: () => void;
   budgetSettings: BudgetSettings;
   activeRecurringRulesCount: number;
+  activeGoalsCount?: number;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
 }
@@ -52,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onResetData,
   budgetSettings,
   activeRecurringRulesCount,
+  activeGoalsCount = 0,
   theme,
   onToggleTheme,
 }) => {
@@ -80,6 +83,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       description: 'Daily, weekly & monthly repeats',
       icon: Repeat,
       badge: activeRecurringRulesCount > 0 ? activeRecurringRulesCount : undefined,
+    },
+    {
+      id: 'goals' as AppTab,
+      label: 'Savings Goals',
+      description: 'Targets, milestones & allocations',
+      icon: Target,
+      badge: activeGoalsCount > 0 ? activeGoalsCount : undefined,
     },
     {
       id: 'insights' as AppTab,

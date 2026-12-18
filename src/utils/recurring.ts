@@ -1,4 +1,5 @@
 import { Expense, RecurringRule, RecurrenceFrequency } from '../types';
+import { getTodayDateStr } from './formatters';
 
 /**
  * Adds days to a YYYY-MM-DD date string
@@ -49,7 +50,7 @@ export function getNextOccurrenceDate(currentDateStr: string, frequency: Recurre
 export function processRecurringRules(
   rules: RecurringRule[],
   existingExpenses: Expense[],
-  referenceDate: string = '2026-10-29'
+  referenceDate: string = getTodayDateStr()
 ): {
   newExpenses: Expense[];
   generatedCount: number;
@@ -125,7 +126,7 @@ export function processRecurringRules(
 /**
  * Calculates next upcoming repeat date from today for display in the UI
  */
-export function getUpcomingDueDate(rule: RecurringRule, referenceDate: string = '2026-10-29'): string {
+export function getUpcomingDueDate(rule: RecurringRule, referenceDate: string = getTodayDateStr()): string {
   let cursor = rule.startDate;
   while (cursor <= referenceDate) {
     cursor = getNextOccurrenceDate(cursor, rule.frequency);

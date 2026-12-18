@@ -43,6 +43,7 @@ import {
   CURRENCY_SYMBOLS,
   predictEndOfMonthSpend,
   calculateGoalSavings,
+  getCurrentYearMonth,
 } from '../utils/formatters';
 import { CATEGORY_COLORS, CATEGORIES } from '../data/sampleExpenses';
 
@@ -468,15 +469,18 @@ export const MonthlyTracker: React.FC<MonthlyTrackerProps> = React.memo(({
 
         {/* Quick Month Shortcuts */}
         <div className="flex items-center gap-2">
-          {selectedYearMonth !== '2026-10' && (
-            <button
-              type="button"
-              onClick={() => onSelectYearMonth('2026-10')}
-              className="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-colors whitespace-nowrap"
-            >
-              Jump to Current Month (Oct 2026)
-            </button>
-          )}
+          {(() => {
+            const currentYm = getCurrentYearMonth();
+            return selectedYearMonth !== currentYm ? (
+              <button
+                type="button"
+                onClick={() => onSelectYearMonth(currentYm)}
+                className="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-lg transition-colors whitespace-nowrap"
+              >
+                Jump to Current Month ({formatMonthYear(currentYm)})
+              </button>
+            ) : null;
+          })()}
 
           {onOpenPdfExport && (
             <button

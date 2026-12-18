@@ -37,6 +37,7 @@ import {
   calculateDailySummaries,
   getDaysInMonth,
   calculateGoalSavings,
+  getTodayDateStr,
 } from '../utils/formatters';
 import { CATEGORIES, CATEGORY_COLORS, PAYMENT_METHODS } from '../data/sampleExpenses';
 import { loadFrequentExpenses, saveFrequentExpenses, DEFAULT_FREQUENT_EXPENSES } from '../utils/storage';
@@ -193,7 +194,7 @@ export const DailyTracker: React.FC<DailyTrackerProps> = React.memo(({
 
   const dailyTarget = budgetSettings.dailyTarget;
   const currency = budgetSettings.currency;
-  const todayDateStr = '2026-10-29';
+  const todayDateStr = getTodayDateStr();
 
   const dailySummaries = useMemo(
     () => calculateDailySummaries(expenses, selectedYearMonth, dailyTarget),

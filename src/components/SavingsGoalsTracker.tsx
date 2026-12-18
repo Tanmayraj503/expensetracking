@@ -46,6 +46,7 @@ import {
   formatCurrency,
   formatMonthYear,
   getRecurringMonthlyEquivalent,
+  getTodayDateStr,
 } from '../utils/formatters';
 
 interface SavingsGoalsTrackerProps {
@@ -73,14 +74,13 @@ function addMonthsToYearMonth(yearMonth: string, monthsToAdd: number): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
+export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = React.memo(({
   expenses,
   budgetSettings,
   onUpdateBudgetSettings,
   selectedYearMonth,
   recurringRules = [],
   onSaveRecurringRule,
-  theme = 'dark',
 }) => {
   const currency = budgetSettings.currency;
   const sym = CURRENCY_SYMBOLS[currency] || '$';
@@ -111,7 +111,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
   const [newRuleMerchant, setNewRuleMerchant] = useState('');
   const [newRuleAmount, setNewRuleAmount] = useState('150');
   const [newRuleFrequency, setNewRuleFrequency] = useState<RecurrenceFrequency>('monthly');
-  const [newRuleStartDate, setNewRuleStartDate] = useState('2026-10-29');
+  const [newRuleStartDate, setNewRuleStartDate] = useState(() => getTodayDateStr());
   const [newRulePaymentMethod, setNewRulePaymentMethod] = useState<PaymentMethod>('Bank Transfer');
   const [goalFormError, setGoalFormError] = useState<string | null>(null);
 
@@ -119,7 +119,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
   const [allocatingGoalId, setAllocatingGoalId] = useState<string | null>(null);
   const [allocationType, setAllocationType] = useState<'deposit' | 'withdrawal'>('deposit');
   const [allocationAmount, setAllocationAmount] = useState('');
-  const [allocationDate, setAllocationDate] = useState('2026-10-29');
+  const [allocationDate, setAllocationDate] = useState(() => getTodayDateStr());
   const [allocationNote, setAllocationNote] = useState('');
   const [allocationError, setAllocationError] = useState<string | null>(null);
 
@@ -279,7 +279,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
     setNewRuleMerchant('');
     setNewRuleAmount('150');
     setNewRuleFrequency('monthly');
-    setNewRuleStartDate('2026-10-29');
+    setNewRuleStartDate(getTodayDateStr());
     setNewRulePaymentMethod('Bank Transfer');
     setGoalFormError(null);
     setIsGoalModalOpen(true);
@@ -314,7 +314,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
       goal.monthlyContribution !== undefined ? goal.monthlyContribution.toString() : '150'
     );
     setNewRuleFrequency('monthly');
-    setNewRuleStartDate('2026-10-29');
+    setNewRuleStartDate(getTodayDateStr());
     setNewRulePaymentMethod('Bank Transfer');
     setGoalFormError(null);
     setIsGoalModalOpen(true);
@@ -364,7 +364,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
         amount: Math.round(ruleAmt * 100) / 100,
         category: goalCategory,
         frequency: newRuleFrequency,
-        startDate: newRuleStartDate || '2026-10-29',
+        startDate: newRuleStartDate || getTodayDateStr(),
         paymentMethod: newRulePaymentMethod,
         isActive: true,
         tags: [chosenTag],
@@ -402,7 +402,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
               {
                 id: `alloc-${Date.now()}`,
                 amount: current,
-                date: '2026-10-29',
+                date: getTodayDateStr(),
                 type: 'deposit',
                 note: 'Initial allocated reserve',
               },
@@ -489,7 +489,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
     setAllocatingGoalId(goalId);
     setAllocationType('deposit');
     setAllocationAmount('100');
-    setAllocationDate('2026-10-29');
+    setAllocationDate(getTodayDateStr());
     setAllocationNote('');
     setAllocationError(null);
   };
@@ -544,14 +544,14 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
       allocatingItem.goal.id,
       amt,
       allocationType,
-      allocationDate || '2026-10-29',
+      allocationDate || getTodayDateStr(),
       allocationNote
     );
     setAllocatingGoalId(null);
   };
 
-  const gridStroke = theme === 'dark' ? '#1e293b' : '#e2e8f0';
-  const tickColor = theme === 'dark' ? '#94a3b8' : '#64748b';
+  const gridStroke = 'var(--chart-grid)';
+  const tickColor = 'var(--chart-axis)';
 
   return (
     <div className="space-y-6">
@@ -762,18 +762,19 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
                     name === 'saved' ? 'Saved' : 'Remaining',
                   ]}
                   contentStyle={{
-                    backgroundColor: theme === 'dark' ? '#0f172a' : '#ffffff',
-                    borderColor: theme === 'dark' ? '#1e293b' : '#e2e8f0',
+                    backgroundColor: 'var(--chart-dot-stroke)',
+                    borderColor: 'var(--chart-grid)',
                     borderRadius: '0.75rem',
                     fontSize: '12px',
                   }}
                 />
-                <Bar dataKey="saved" stackId="goal" fill="#10b981" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="saved" stackId="goal" fill="#10b981" radius={[0, 0, 0, 0]} isAnimationActive={false} />
                 <Bar
                   dataKey="remaining"
                   stackId="goal"
-                  fill={theme === 'dark' ? '#334155' : '#cbd5e1'}
+                  fill="var(--chart-axis-line)"
                   radius={[0, 4, 4, 0]}
+                  isAnimationActive={false}
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -1013,7 +1014,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        applyFundAllocation(goal.id, 50, 'deposit', '2026-10-29', 'Quick deposit')
+                        applyFundAllocation(goal.id, 50, 'deposit', getTodayDateStr(), 'Quick deposit')
                       }
                       className="px-2.5 py-1.5 text-xs font-mono font-semibold rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
                     >
@@ -1022,7 +1023,7 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        applyFundAllocation(goal.id, 100, 'deposit', '2026-10-29', 'Quick deposit')
+                        applyFundAllocation(goal.id, 100, 'deposit', getTodayDateStr(), 'Quick deposit')
                       }
                       className="px-2.5 py-1.5 text-xs font-mono font-semibold rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
                     >
@@ -1658,4 +1659,4 @@ export const SavingsGoalsTracker: React.FC<SavingsGoalsTrackerProps> = ({
       )}
     </div>
   );
-};
+});

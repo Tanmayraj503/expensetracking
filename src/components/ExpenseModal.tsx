@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { Expense, ExpenseCategory, PaymentMethod, BudgetSettings, RecurrenceFrequency } from '../types';
 import { CATEGORIES, PAYMENT_METHODS } from '../data/sampleExpenses';
-import { CURRENCY_SYMBOLS, formatCurrency } from '../utils/formatters';
+import { CURRENCY_SYMBOLS, formatCurrency, getTodayDateStr } from '../utils/formatters';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
 import {
   captureVideoFrameToBase64,
@@ -108,7 +108,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
 }) => {
   const [amount, setAmount] = useState('');
   const [merchant, setMerchant] = useState('');
-  const [date, setDate] = useState('2026-10-29');
+  const [date, setDate] = useState(() => getTodayDateStr());
   const [time, setTime] = useState('12:00');
   const [category, setCategory] = useState<ExpenseCategory>('Dining & Drinks');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Credit Card');
@@ -118,7 +118,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
   const [recurrenceFrequency, setRecurrenceFrequency] = useState<string>('none');
   const [error, setError] = useState<string | null>(null);
 
-  // Receipt Scanner & Camera Simulation State
+  // Receipt Scanner & Gemini Vision State
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [isCameraLoading, setIsCameraLoading] = useState(false);
@@ -126,14 +126,20 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
   const [selectedReceiptIndex, setSelectedReceiptIndex] = useState(0);
   const [customReceiptText, setCustomReceiptText] = useState('');
   const [useCustomReceipt, setUseCustomReceipt] = useState(false);
-  const [ocrStep, setOcrStep] = useState<'idle' | 'scanning' | 'success'>('idle');
+  const [ocrStep, setOcrStep] = useState<'idle' | 'scanning' | 'success' | 'error'>('idle');
   const [ocrStatusText, setOcrStatusText] = useState('');
+  const [ocrError, setOcrError] = useState<string | null>(null);
   const [capturedSnapshot, setCapturedSnapshot] = useState<string | null>(null);
   const [parsedPreview, setParsedPreview] = useState<{
     merchant: string;
     amount: number;
     category: ExpenseCategory;
+    paymentMethod?: PaymentMethod;
+    date?: string;
+    time?: string;
     itemsCount: number;
+    lineItemsSummary?: string;
+    confidence: number;
   } | null>(null);
   const [scanSuccessBanner, setScanSuccessBanner] = useState<string | null>(null);
 
@@ -201,7 +207,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
     } else {
       setAmount('');
       setMerchant('');
-      setDate(defaultDate || '2026-10-29');
+      setDate(defaultDate || getTodayDateStr());
       const now = new Date();
       const currentHours = String(now.getHours()).padStart(2, '0');
       const currentMins = String(now.getMinutes()).padStart(2, '0');
@@ -216,6 +222,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
       setCapturedSnapshot(null);
       setError(null);
       setScanSuccessBanner(null);
+      setOcrError(null);
     }
 
     if (!isOpen) {
@@ -225,6 +232,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
       setReceiptImage(null);
       setIsReceiptPreviewOpen(false);
       setOcrStep('idle');
+      setOcrError(null);
       setParsedPreview(null);
     }
   }, [editingExpense, defaultDate, isOpen]);
@@ -276,167 +284,126 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
   const handleOpenScanner = () => {
     setIsScannerOpen(true);
     setOcrStep('idle');
+    setOcrError(null);
     setParsedPreview(null);
-    setCapturedSnapshot(null);
-    handleStartCamera();
+    setCapturedSnapshot(receiptImage || null);
+    if (!receiptImage) {
+      handleStartCamera();
+    }
   };
 
   const handleCloseScanner = () => {
     stopCamera();
     setIsScannerOpen(false);
-    setCapturedSnapshot(null);
     setOcrStep('idle');
+    setOcrError(null);
     setParsedPreview(null);
   };
 
-  // OCR Parsing Algorithm: parses receipt text to extract Merchant & Amount
-  const parseReceiptContent = (text: string) => {
-    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  // Call server-side Gemini Vision endpoint to extract structured expense fields
+  const runGeminiReceiptScan = async (payload: {
+    imageDataUrl?: string;
+    rawText?: string;
+  }) => {
+    setOcrStep('scanning');
+    setOcrError(null);
+    setParsedPreview(null);
+    setOcrStatusText('Analyzing receipt with Gemini Vision...');
 
-    // 1. Detect Merchant: Top lines before item listings
-    let detectedMerchant = '';
-    for (const line of lines) {
-      if (
-        !line.startsWith('-') &&
-        !line.startsWith('=') &&
-        !line.toLowerCase().includes('welcome') &&
-        !line.toLowerCase().includes('store manager')
-      ) {
-        detectedMerchant = line.replace(/[#*].*$/, '').replace(/\d{3,}.*$/, '').trim();
-        if (detectedMerchant.length > 2) break;
+    try {
+      const response = await fetch('/api/scan-receipt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          currency: budgetSettings.currency,
+        }),
+      });
+
+      const contentType = response.headers.get('content-type') || '';
+      const data = contentType.includes('application/json') ? await response.json() : null;
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error || `Receipt scan failed (HTTP ${response.status}). Please try again.`
+        );
       }
-    }
-    if (!detectedMerchant) detectedMerchant = 'Scanned Merchant';
 
-    // 2. Detect Amount: Look for TOTAL or highest currency value
-    let detectedAmount = 0;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i];
-      if (/total(\s+amount)?/i.test(line) && !/subtotal/i.test(line)) {
-        const match = line.match(/\$?\s*(\d+[\.,]\d{2})/);
-        if (match) {
-          detectedAmount = parseFloat(match[1].replace(',', '.'));
-          break;
-        }
+      if (!data || typeof data.merchant !== 'string') {
+        throw new Error('Unexpected response from receipt scanner.');
       }
+
+      setParsedPreview({
+        merchant: data.merchant,
+        amount: Number(data.amount) || 0,
+        category: CATEGORIES.includes(data.category) ? data.category : 'Miscellaneous',
+        paymentMethod: PAYMENT_METHODS.includes(data.paymentMethod)
+          ? data.paymentMethod
+          : undefined,
+        date: data.date,
+        time: data.time,
+        itemsCount: Math.max(1, Number(data.itemsCount) || 1),
+        lineItemsSummary: data.lineItemsSummary,
+        confidence: Math.min(100, Math.max(0, Math.round(Number(data.confidence) || 0))),
+      });
+      setOcrStep('success');
+      setOcrStatusText('Receipt extracted with Gemini Vision');
+    } catch (err: any) {
+      console.error('Receipt scan failed:', err);
+      setOcrStep('error');
+      setOcrError(err?.message || 'Unable to scan receipt. Please try again or enter details manually.');
+      setOcrStatusText('');
     }
-
-    if (!detectedAmount) {
-      // Fallback: look for any dollar matches
-      const allMatches = text.match(/\$?\s*(\d+[\.,]\d{2})/g);
-      if (allMatches && allMatches.length > 0) {
-        const nums = allMatches.map((m) => {
-          const cleaned = m.replace('$', '').trim().replace(',', '.');
-          return parseFloat(cleaned);
-        }).filter((n) => !isNaN(n));
-        if (nums.length > 0) {
-          detectedAmount = Math.max(...nums);
-        }
-      }
-    }
-
-    // 3. Infer category based on merchant and items
-    let detectedCategory: ExpenseCategory = 'Miscellaneous';
-    const lower = text.toLowerCase();
-    if (
-      lower.includes('coffee') ||
-      lower.includes('latte') ||
-      lower.includes('cafe') ||
-      lower.includes('restaurant') ||
-      lower.includes('espresso') ||
-      lower.includes('pastry')
-    ) {
-      detectedCategory = 'Dining & Drinks';
-    } else if (
-      lower.includes('trader') ||
-      lower.includes('grocery') ||
-      lower.includes('market') ||
-      lower.includes('bananas') ||
-      lower.includes('milk') ||
-      lower.includes('eggs')
-    ) {
-      detectedCategory = 'Groceries';
-    } else if (
-      lower.includes('shell') ||
-      lower.includes('fuel') ||
-      lower.includes('gas') ||
-      lower.includes('unleaded') ||
-      lower.includes('pump') ||
-      lower.includes('uber')
-    ) {
-      detectedCategory = 'Transportation';
-    } else if (
-      lower.includes('target') ||
-      lower.includes('lamp') ||
-      lower.includes('electronics') ||
-      lower.includes('mousepad') ||
-      lower.includes('batteries')
-    ) {
-      detectedCategory = 'Shopping';
-    }
-
-    const itemsCount = lines.filter((l) => /\$\s*\d+/.test(l)).length;
-
-    return {
-      merchant: detectedMerchant,
-      amount: detectedAmount || 15.00,
-      category: detectedCategory,
-      itemsCount: Math.max(1, itemsCount),
-    };
   };
 
-  // Trigger capture & receipt parsing
-  const handleCaptureAndParse = () => {
-    let capturedBase64: string | null = null;
-
-    // 1. If video stream is active, capture snapshot from video element
-    if (videoRef.current && cameraStream) {
-      capturedBase64 = captureVideoFrameToBase64(videoRef.current);
+  // Trigger camera capture, uploaded photo scan, or sample/custom receipt scan via Gemini Vision
+  const handleCaptureAndParse = async () => {
+    if (useCustomReceipt) {
+      if (!customReceiptText.trim()) {
+        setOcrStep('error');
+        setOcrError('Please paste receipt text before scanning.');
+        return;
+      }
+      await runGeminiReceiptScan({ rawText: customReceiptText.trim() });
+      return;
     }
 
-    const receiptToParse = useCustomReceipt && customReceiptText.trim()
-      ? customReceiptText
-      : SAMPLE_RECEIPTS[selectedReceiptIndex].rawText;
+    let imageToScan: string | null = null;
 
-    const parsed = parseReceiptContent(receiptToParse);
-
-    // 2. If camera stream wasn't available, generate an authentic high-res receipt photo
-    if (!capturedBase64) {
-      capturedBase64 = generateReceiptBase64(
+    // 1. Live camera frame if active
+    if (videoRef.current && cameraStream) {
+      imageToScan = captureVideoFrameToBase64(videoRef.current);
+    } else if (capturedSnapshot) {
+      // 2. Previously uploaded or captured image
+      imageToScan = capturedSnapshot;
+    } else {
+      // 3. Test sample receipt image rendered as a real receipt photo and scanned by Gemini Vision
+      const sample = SAMPLE_RECEIPTS[selectedReceiptIndex] || SAMPLE_RECEIPTS[0];
+      imageToScan = generateReceiptBase64(
         {
-          merchant: parsed.merchant,
-          amount: parsed.amount,
+          merchant: sample.merchant,
+          amount: sample.amount,
           date,
           time,
-          category: parsed.category,
+          category: sample.category,
           paymentMethod,
         },
         currencySymbol
       );
     }
 
-    setCapturedSnapshot(capturedBase64);
-    setReceiptImage(capturedBase64);
+    if (!imageToScan) {
+      setOcrStep('error');
+      setOcrError('Could not capture receipt image. Try uploading a photo file instead.');
+      return;
+    }
 
-    setOcrStep('scanning');
-    setOcrStatusText('Initiating camera frame capture & image preprocessing...');
-
-    setTimeout(() => {
-      setOcrStatusText('Running OCR optical text recognition on receipt image...');
-    }, 400);
-
-    setTimeout(() => {
-      setOcrStatusText('Detecting merchant entity and total transaction amount...');
-    }, 850);
-
-    setTimeout(() => {
-      setParsedPreview(parsed);
-      setOcrStep('success');
-      setOcrStatusText('Receipt photo captured and parsed successfully!');
-    }, 1300);
+    setCapturedSnapshot(imageToScan);
+    setReceiptImage(imageToScan);
+    await runGeminiReceiptScan({ imageDataUrl: imageToScan });
   };
 
-  // Upload receipt image from local file or native device camera
+  // Upload receipt image from local file or native device camera and auto-scan with Gemini Vision
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -444,12 +411,15 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
       const base64 = await compressImageFileToBase64(file);
       setReceiptImage(base64);
       setCapturedSnapshot(base64);
+      setError(null);
       if (!tags.includes('Receipt')) {
         setTags((prev) => [...prev, 'Receipt']);
       }
-      setScanSuccessBanner('Physical receipt photo uploaded and attached to this expense!');
+      stopCamera();
+      setIsScannerOpen(true);
+      await runGeminiReceiptScan({ imageDataUrl: base64 });
     } catch (err) {
-      console.error('Failed to compress receipt file:', err);
+      console.error('Failed to process receipt file:', err);
       setError('Could not process the selected image file. Please try another format.');
     } finally {
       if (e.target) e.target.value = '';
@@ -482,26 +452,36 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
   const handleApplyParsedResult = () => {
     if (!parsedPreview) return;
 
-    setAmount(parsedPreview.amount.toFixed(2));
+    if (parsedPreview.amount > 0) {
+      setAmount(parsedPreview.amount.toFixed(2));
+    }
     setMerchant(parsedPreview.merchant);
     setCategory(parsedPreview.category);
+    if (parsedPreview.paymentMethod) {
+      setPaymentMethod(parsedPreview.paymentMethod);
+    }
+    if (parsedPreview.date) {
+      setDate(parsedPreview.date);
+    }
+    if (parsedPreview.time) {
+      setTime(parsedPreview.time);
+    }
 
     if (capturedSnapshot) {
       setReceiptImage(capturedSnapshot);
     }
 
-    // Auto-append receipt scan tag if not present
     if (!tags.includes('Receipt')) {
       setTags((prev) => [...prev, 'Receipt']);
     }
 
-    // Set informative note
-    setNotes((prev) =>
-      prev ? `${prev} · Scanned from receipt` : `Scanned receipt: ${parsedPreview.merchant}`
-    );
+    const summaryNote = parsedPreview.lineItemsSummary
+      ? `Items: ${parsedPreview.lineItemsSummary}`
+      : `Scanned receipt: ${parsedPreview.merchant}`;
+    setNotes((prev) => (prev ? `${prev} · ${summaryNote}` : summaryNote));
 
     setScanSuccessBanner(
-      `Receipt photo attached & details auto-filled: ${parsedPreview.merchant} · ${formatCurrency(parsedPreview.amount, budgetSettings.currency)}`
+      `Gemini Vision auto-filled ${parsedPreview.merchant}${parsedPreview.amount > 0 ? ` · ${formatCurrency(parsedPreview.amount, budgetSettings.currency)}` : ''}`
     );
 
     handleCloseScanner();
@@ -605,7 +585,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
             )}
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               {isScannerOpen
-                ? 'Camera Receipt Scanner'
+                ? 'AI Receipt Scanner'
                 : editingExpense
                 ? 'Edit Expense'
                 : 'Log New Expense'}
@@ -691,17 +671,26 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                     <span>CAMERA FEED ACTIVE</span>
                   </>
+                ) : capturedSnapshot ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    <span>RECEIPT PHOTO READY</span>
+                  </>
                 ) : (
                   <>
                     <span className="w-2 h-2 rounded-full bg-sky-400" />
-                    <span>SIMULATED VIEW</span>
+                    <span>GEMINI VISION READY</span>
                   </>
                 )}
               </div>
 
               {/* Receipt Target Preview Tag */}
               <div className="absolute bottom-3 right-3 z-10 px-2 py-0.5 rounded bg-slate-900/80 backdrop-blur-xs border border-slate-700/60 text-[10px] font-mono text-emerald-400">
-                Target: {useCustomReceipt ? 'Custom Text' : activeSampleReceipt.merchant}
+                {useCustomReceipt
+                  ? 'Mode: Pasted Text'
+                  : capturedSnapshot
+                  ? 'Mode: Photo Scan'
+                  : `Sample: ${activeSampleReceipt.merchant}`}
               </div>
             </div>
 
@@ -712,8 +701,18 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
                 <div className="min-w-0">
                   <span className="font-semibold">Notice:</span> {cameraError}
                   <span className="block text-[11px] text-amber-700/80 dark:text-amber-400/80 mt-0.5">
-                    You can seamlessly test OCR parsing with the receipt presets below!
+                    Upload a real receipt photo, paste text, or test with a sample receipt below.
                   </span>
+                </div>
+              </div>
+            )}
+
+            {/* OCR Error State */}
+            {ocrStep === 'error' && ocrError && (
+              <div className="flex items-start gap-2 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-xl text-rose-800 dark:text-rose-300 text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <div className="min-w-0 flex-1">
+                  <span className="font-semibold">Scan failed:</span> {ocrError}
                 </div>
               </div>
             )}
@@ -723,10 +722,10 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
               <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/80 rounded-xl space-y-2">
                 <div className="flex items-center gap-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                   <RefreshCw className="w-4 h-4 animate-spin text-emerald-600 dark:text-emerald-400" />
-                  <span>{ocrStatusText}</span>
+                  <span>{ocrStatusText || 'Scanning receipt with Gemini Vision...'}</span>
                 </div>
                 <div className="w-full bg-emerald-200/60 dark:bg-emerald-900/40 rounded-full h-1.5 overflow-hidden">
-                  <div className="h-full bg-emerald-500 rounded-full animate-[pulse_1s_infinite] w-3/4" />
+                  <div className="h-full bg-emerald-500 rounded-full animate-pulse w-3/4" />
                 </div>
               </div>
             )}
@@ -737,10 +736,10 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>OCR Parsing Succeeded</span>
+                    <span>Gemini Vision Extracted Details</span>
                   </div>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-semibold">
-                    Confidence: 98.4%
+                    Confidence: {parsedPreview.confidence}%
                   </span>
                 </div>
 
@@ -774,12 +773,23 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
 
                   <div>
                     <span className="text-[10px] text-slate-500 uppercase font-mono block">
-                      Recognized Lines
+                      Detected Details
                     </span>
                     <span className="font-mono text-slate-700 dark:text-slate-300">
-                      {parsedPreview.itemsCount} line items
+                      {parsedPreview.itemsCount} line item{parsedPreview.itemsCount === 1 ? '' : 's'}
+                      {parsedPreview.paymentMethod ? ` · ${parsedPreview.paymentMethod}` : ''}
                     </span>
                   </div>
+                  {parsedPreview.lineItemsSummary && (
+                    <div className="col-span-2 pt-2 border-t border-emerald-200/70 dark:border-emerald-900/50">
+                      <span className="text-[10px] text-slate-500 uppercase font-mono block">
+                        Items Summary
+                      </span>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {parsedPreview.lineItemsSummary}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-end gap-2 pt-1">
@@ -910,7 +920,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
                   </button>
 
                   <div className="text-[11px] text-slate-500 text-center">
-                    Tap the shutter to capture photo & store base64 image
+                    Upload a photo or tap the shutter to scan with Gemini Vision
                   </div>
 
                   <button
@@ -956,7 +966,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = React.memo(({
               <div className="p-2.5 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                   <Camera className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span className="text-[11px]">Have a paper or digital receipt? Auto-fill with camera OCR.</span>
+                  <span className="text-[11px]">Have a paper or digital receipt? Auto-fill with Gemini Vision.</span>
                 </div>
                 <button
                   type="button"

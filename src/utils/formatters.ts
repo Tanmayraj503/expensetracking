@@ -33,14 +33,43 @@ export function formatCurrency(amount: number, currency: string = 'USD'): string
   return `${amount < 0 ? '-' : ''}${symbol}${formattedNumber}`;
 }
 
+export function formatLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function getTodayDateStr(): string {
+  return formatLocalDate(new Date());
+}
+
+export function getYesterdayDateStr(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return formatLocalDate(d);
+}
+
+export function getCurrentYearMonth(): string {
+  return getTodayDateStr().slice(0, 7);
+}
+
+export function getMonthStartDateStr(yearMonth: string): string {
+  return `${yearMonth}-01`;
+}
+
+export function getMonthEndDateStr(yearMonth: string): string {
+  const days = getDaysInMonth(yearMonth);
+  return `${yearMonth}-${String(days).padStart(2, '0')}`;
+}
+
 export function formatDateLabel(dateStr: string): string {
   // dateStr is YYYY-MM-DD
   const [year, month, day] = dateStr.split('-').map(Number);
   const date = new Date(year, month - 1, day);
-  
-  const today = new Date(2026, 9, 29); // 2026-10-29
-  const todayStr = '2026-10-29';
-  const yesterdayStr = '2026-10-28';
+
+  const todayStr = getTodayDateStr();
+  const yesterdayStr = getYesterdayDateStr();
 
   if (dateStr === todayStr) {
     return 'Today';
@@ -103,7 +132,7 @@ export function calculateDailySummaries(
   dailyTarget: number
 ): DaySummary[] {
   const daysCount = getDaysInMonth(yearMonth);
-  const currentTodayDate = '2026-10-29';
+  const currentTodayDate = getTodayDateStr();
   const summaries: DaySummary[] = [];
 
   for (let d = 1; d <= daysCount; d++) {
@@ -170,7 +199,7 @@ export function calculateMonthSummary(
   const daysInMonth = getDaysInMonth(yearMonth);
 
   // Determine days elapsed for pace calculation
-  const currentTodayDate = '2026-10-29';
+  const currentTodayDate = getTodayDateStr();
   let daysElapsed = daysInMonth;
   if (currentTodayDate.startsWith(yearMonth)) {
     daysElapsed = parseInt(currentTodayDate.split('-')[2], 10);
@@ -227,7 +256,7 @@ export function predictEndOfMonthSpend(
   yearMonth: string,
   budgetSettings: BudgetSettings
 ): EndOfMonthProjection {
-  const currentTodayDate = '2026-10-29';
+  const currentTodayDate = getTodayDateStr();
   const daysInMonth = getDaysInMonth(yearMonth);
   const monthExpenses = expenses.filter((e) => e.date.startsWith(yearMonth));
   const currentSpend = monthExpenses.reduce((sum, e) => sum + e.amount, 0);

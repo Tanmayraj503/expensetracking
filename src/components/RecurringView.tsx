@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { RecurringRule, ExpenseCategory, PaymentMethod, BudgetSettings, RecurrenceFrequency } from '../types';
 import { CATEGORIES, PAYMENT_METHODS, CATEGORY_COLORS } from '../data/sampleExpenses';
-import { formatCurrency, formatFullDate, formatDateLabel } from '../utils/formatters';
+import { formatCurrency, formatFullDate, formatDateLabel, getTodayDateStr } from '../utils/formatters';
 import { getUpcomingDueDate } from '../utils/recurring';
 
 interface RecurringViewProps {
@@ -48,7 +48,7 @@ export const RecurringView: React.FC<RecurringViewProps> = React.memo(({
   const [category, setCategory] = useState<ExpenseCategory>('Housing');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Bank Transfer');
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('monthly');
-  const [startDate, setStartDate] = useState('2026-10-01');
+  const [startDate, setStartDate] = useState(() => getTodayDateStr());
   const [endDate, setEndDate] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -64,7 +64,7 @@ export const RecurringView: React.FC<RecurringViewProps> = React.memo(({
     setCategory('Housing');
     setPaymentMethod('Bank Transfer');
     setFrequency('monthly');
-    setStartDate('2026-10-01');
+    setStartDate(getTodayDateStr());
     setEndDate('');
     setTags(['Personal']);
     setTagInput('');

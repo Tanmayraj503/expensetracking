@@ -52,6 +52,7 @@ import {
   formatCurrency,
   formatMonthYear,
   formatDateLabel,
+  getTodayDateStr,
   predictEndOfMonthSpend,
   getDaysInMonth,
   getPreviousYearMonth,
@@ -489,8 +490,8 @@ export const InsightsView: React.FC<InsightsViewProps> = React.memo(({
   // 30-Day Multi-Line Graph Calculations (Last 30 Days vs Previous 30 Days)
   // --------------------------------------------------------------------------
   const comparisonData = useMemo(() => {
-    // Determine anchor date: latest date among recorded expenses or fallback to '2026-10-29'
-    let anchorDateStr = '2026-10-29';
+    // Determine anchor date: latest date among recorded expenses or fallback to live today
+    let anchorDateStr = getTodayDateStr();
     if (expenses.length > 0) {
       const maxDate = expenses.reduce((max, e) => (e.date > max ? e.date : max), expenses[0].date);
       if (maxDate > anchorDateStr) {

@@ -13,7 +13,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = 3000;
 
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '6mb' }));
 
 // Initialize Google GenAI client on server
 const apiKey = process.env.GEMINI_API_KEY || '';
@@ -34,6 +34,31 @@ async function generateContentWithRetry(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await ai.models.generateContent(params);
+    } catch (err: any) {
+      lastError = err;
+      const status = Number(err?.status) || 0;
+      const msg = String(err?.message || err || '');
+      const isTransient =
+        status === 503 ||
+        status === 429 ||
+        msg.includes('503') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand');
+      if (!isTransient || attempt === maxAttempts) {
+        throw err;
+      }
+      const delayMs = 700 * Math.pow(2, attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
+}
+
+async function withTransientRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+  let lastError: any;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
     } catch (err: any) {
       lastError = err;
       const status = Number(err?.status) || 0;
@@ -584,6 +609,254 @@ INSTRUCTIONS:
 
     res.status(500).json({
       error: 'Failed to generate AI budget recommendations.',
+      details: rawMsg,
+    });
+  }
+});
+
+// Gemini Vision Receipt Scanning Endpoint (Interactions API)
+app.post('/api/scan-receipt', async (req, res) => {
+  try {
+    if (!apiKey) {
+      return res.status(503).json({
+        error:
+          'Gemini API key is not configured. Please check or set your API key in Settings > Secrets.',
+      });
+    }
+
+    const VALID_CATEGORIES = [
+      'Housing',
+      'Groceries',
+      'Dining & Drinks',
+      'Transportation',
+      'Utilities',
+      'Shopping',
+      'Entertainment',
+      'Health & Fitness',
+      'Travel',
+      'Subscriptions',
+      'Miscellaneous',
+    ] as const;
+
+    const VALID_PAYMENT_METHODS = [
+      'Credit Card',
+      'Debit Card',
+      'Cash',
+      'Bank Transfer',
+      'Digital Wallet',
+    ] as const;
+
+    const ALLOWED_IMAGE_MIMES = new Set([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+    ]);
+
+    const { imageDataUrl, rawText, currency = 'USD' } = req.body ?? {};
+    const safeCurrency =
+      typeof currency === 'string' && /^[A-Z]{3}$/.test(currency.trim())
+        ? currency.trim()
+        : 'USD';
+
+    let inputBlocks: Array<
+      | { type: 'image'; mime_type: string; data: string }
+      | { type: 'text'; text: string }
+    >;
+
+    const extractionPrompt = `
+You are an accurate receipt and invoice OCR extraction engine inside LedgerPulse.
+Extract the transaction details from the provided receipt ${typeof imageDataUrl === 'string' && imageDataUrl.trim() ? 'image' : 'text'}.
+
+Rules:
+- merchant: clean business/store name (omit store numbers like #104 or street addresses unless part of the brand).
+- amount: final grand total paid (after tax/tip/discounts, NOT subtotal). Numeric value only.
+- date: YYYY-MM-DD if clearly printed on the receipt, otherwise empty string "".
+- time: HH:MM (24-hour) if clearly printed, otherwise empty string "".
+- category: pick the single best match from: ${VALID_CATEGORIES.join(', ')}.
+- paymentMethod: pick the single best match from: ${VALID_PAYMENT_METHODS.join(', ')} (default to "Credit Card" if unclear).
+- itemsCount: integer count of purchased line items visible on the receipt (minimum 1 if any purchase is shown).
+- lineItemsSummary: concise comma-separated summary of up to 4 main items (e.g., "Espresso, Oat Milk Latte, Cinnamon Roll"), or empty string "".
+- confidence: integer 0-100 reflecting how clearly the merchant and final total were readable.
+Default currency hint: ${safeCurrency}. Return strict JSON matching the schema.
+`.trim();
+
+    if (typeof imageDataUrl === 'string' && imageDataUrl.trim()) {
+      const trimmed = imageDataUrl.trim();
+      const dataUrlMatch = trimmed.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/);
+      if (!dataUrlMatch) {
+        return res.status(400).json({
+          error: 'Invalid receipt image format. Please upload a PNG, JPEG, WebP, or GIF image.',
+        });
+      }
+
+      const rawMime = dataUrlMatch[1].toLowerCase();
+      const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
+        return res.status(400).json({
+          error: 'Unsupported image type. Please use JPEG, PNG, WebP, or GIF.',
+        });
+      }
+
+      const base64Data = dataUrlMatch[2].replace(/\s+/g, '');
+      if (base64Data.length < 32 || base64Data.length > 6_200_000) {
+        return res.status(400).json({
+          error: 'Receipt image size is invalid or exceeds the 4.5 MB limit.',
+        });
+      }
+
+      inputBlocks = [
+        { type: 'image', mime_type: mimeType, data: base64Data },
+        { type: 'text', text: extractionPrompt },
+      ];
+    } else if (typeof rawText === 'string' && rawText.trim()) {
+      const safeText = rawText.trim().slice(0, 12_000);
+      inputBlocks = [
+        {
+          type: 'text',
+          text: `${extractionPrompt}\n\nRECEIPT TEXT:\n${safeText}`,
+        },
+      ];
+    } else {
+      return res.status(400).json({
+        error: 'Please provide a receipt image or receipt text to scan.',
+      });
+    }
+
+    const interaction = await withTransientRetry(() =>
+      ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: inputBlocks,
+        store: false,
+        system_instruction:
+          'You extract structured expense data from receipts and invoices with high precision. Output strictly valid JSON matching the requested schema.',
+        generation_config: {
+          thinking_level: 'low',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              merchant: { type: 'string', description: 'Clean merchant or store name.' },
+              amount: { type: 'number', description: 'Final total amount paid.' },
+              date: { type: 'string', description: 'Transaction date in YYYY-MM-DD or empty string.' },
+              time: { type: 'string', description: 'Transaction time in 24-hour HH:MM or empty string.' },
+              category: {
+                type: 'string',
+                description: `One of: ${VALID_CATEGORIES.join(', ')}`,
+              },
+              paymentMethod: {
+                type: 'string',
+                description: `One of: ${VALID_PAYMENT_METHODS.join(', ')}`,
+              },
+              itemsCount: { type: 'integer', description: 'Number of purchased line items detected.' },
+              lineItemsSummary: {
+                type: 'string',
+                description: 'Short summary of up to 4 main items.',
+              },
+              confidence: { type: 'integer', description: 'Readability confidence score from 0 to 100.' },
+            },
+            required: [
+              'merchant',
+              'amount',
+              'category',
+              'paymentMethod',
+              'itemsCount',
+              'confidence',
+            ],
+          },
+        },
+      })
+    );
+
+    const outputText = (interaction.output_text ?? '')
+      .trim()
+      .replace(/^```json\s*/i, '')
+      .replace(/```\s*$/, '')
+      .trim();
+
+    if (!outputText) {
+      return res.status(502).json({
+        error: 'Gemini could not read details from this receipt. Try a clearer photo or enter manually.',
+      });
+    }
+
+    const parsed = JSON.parse(outputText);
+    const amountNum = Number(parsed?.amount);
+    const normalizedAmount =
+      Number.isFinite(amountNum) && amountNum > 0
+        ? Math.round(amountNum * 100) / 100
+        : 0;
+    const normalizedDate =
+      typeof parsed?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date.trim())
+        ? parsed.date.trim()
+        : '';
+    const normalizedTime =
+      typeof parsed?.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(parsed.time.trim())
+        ? parsed.time.trim()
+        : '';
+    const normalizedCategory = VALID_CATEGORIES.includes(parsed?.category)
+      ? parsed.category
+      : 'Miscellaneous';
+    const normalizedPaymentMethod = VALID_PAYMENT_METHODS.includes(parsed?.paymentMethod)
+      ? parsed.paymentMethod
+      : 'Credit Card';
+    const normalizedItemsCount = Math.max(1, Math.round(Number(parsed?.itemsCount) || 1));
+    const normalizedConfidence = Math.min(
+      100,
+      Math.max(0, Math.round(Number(parsed?.confidence) || 0))
+    );
+
+    res.json({
+      merchant: String(parsed?.merchant || '').trim().slice(0, 120) || 'Scanned Merchant',
+      amount: normalizedAmount,
+      date: normalizedDate || undefined,
+      time: normalizedTime || undefined,
+      category: normalizedCategory,
+      paymentMethod: normalizedPaymentMethod,
+      itemsCount: normalizedItemsCount,
+      lineItemsSummary:
+        typeof parsed?.lineItemsSummary === 'string'
+          ? parsed.lineItemsSummary.trim().slice(0, 220) || undefined
+          : undefined,
+      confidence: normalizedConfidence,
+    });
+  } catch (error: any) {
+    console.error('Error in /api/scan-receipt:', error);
+    const status = Number(error?.status) || 500;
+    const rawMsg = error?.message || String(error);
+
+    if (
+      status === 400 ||
+      status === 403 ||
+      rawMsg.includes('API_KEY_INVALID') ||
+      rawMsg.includes('PERMISSION_DENIED')
+    ) {
+      return res.status(status).json({
+        error:
+          'Unable to authenticate with Gemini API. Please verify your API key in Settings > Secrets.',
+        details: rawMsg,
+      });
+    }
+
+    if (status === 429 || rawMsg.includes('RESOURCE_EXHAUSTED')) {
+      return res.status(429).json({
+        error: 'Gemini API rate limit or quota reached. Please wait a moment and try again.',
+        details: rawMsg,
+      });
+    }
+
+    if (status === 503 || rawMsg.includes('UNAVAILABLE') || rawMsg.includes('503')) {
+      return res.status(503).json({
+        error: 'Receipt scanning service is temporarily busy. Please retry in a moment.',
+        details: rawMsg,
+      });
+    }
+
+    res.status(500).json({
+      error: 'Failed to analyze receipt with Gemini Vision.',
       details: rawMsg,
     });
   }

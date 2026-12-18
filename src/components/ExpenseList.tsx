@@ -27,6 +27,10 @@ import {
   formatDateLabel,
   formatFullDate,
   formatMonthYear,
+  getTodayDateStr,
+  getCurrentYearMonth,
+  getMonthStartDateStr,
+  getMonthEndDateStr,
 } from '../utils/formatters';
 
 function highlightMatch(text: string, query: string) {
@@ -122,7 +126,8 @@ export const ExpenseList: React.FC<ExpenseListProps> = React.memo(({
     preset: 'all' | 'this-month' | 'last-7' | 'last-30' | 'custom'
   ) => {
     setDatePreset(preset);
-    const anchorStr = '2026-10-29';
+    const anchorStr = getTodayDateStr();
+    const currentYm = getCurrentYearMonth();
     const [y, m, d] = anchorStr.split('-').map(Number);
     const anchorDate = new Date(y, m - 1, d);
 
@@ -131,8 +136,8 @@ export const ExpenseList: React.FC<ExpenseListProps> = React.memo(({
       setEndDate('');
       setShowDateRangeCustom(false);
     } else if (preset === 'this-month') {
-      setStartDate('2026-10-01');
-      setEndDate('2026-10-31');
+      setStartDate(getMonthStartDateStr(currentYm));
+      setEndDate(getMonthEndDateStr(currentYm));
       setShowDateRangeCustom(false);
     } else if (preset === 'last-7') {
       const past7 = new Date(anchorDate);
@@ -150,7 +155,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = React.memo(({
       setShowDateRangeCustom(false);
     } else if (preset === 'custom') {
       setShowDateRangeCustom(true);
-      if (!startDate) setStartDate('2026-10-01');
+      if (!startDate) setStartDate(getMonthStartDateStr(currentYm));
       if (!endDate) setEndDate(anchorStr);
     }
   };

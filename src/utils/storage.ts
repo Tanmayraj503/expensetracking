@@ -1,5 +1,62 @@
 import { Expense, BudgetSettings, RecurringRule, FrequentExpensePreset } from '../types';
 import { SAMPLE_EXPENSES, DEFAULT_BUDGET_SETTINGS } from '../data/sampleExpenses';
+import { getTodayDateStr, formatLocalDate } from './formatters';
+
+const SAMPLE_ANCHOR_DATE = '2026-10-29';
+
+function getSampleDayDelta(): number {
+  const [ay, am, ad] = SAMPLE_ANCHOR_DATE.split('-').map(Number);
+  const [ty, tm, td] = getTodayDateStr().split('-').map(Number);
+  const anchorUtc = Date.UTC(ay, am - 1, ad);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  return Math.round((todayUtc - anchorUtc) / (1000 * 60 * 60 * 24));
+}
+
+function shiftDateByDays(dateStr: string | undefined, dayDelta: number): string | undefined {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || dayDelta === 0) return dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const shifted = new Date(y, m - 1, d + dayDelta);
+  return formatLocalDate(shifted);
+}
+
+export function getFreshSampleExpenses(): Expense[] {
+  const delta = getSampleDayDelta();
+  if (delta === 0) return SAMPLE_EXPENSES;
+  return SAMPLE_EXPENSES.map((e) => ({
+    ...e,
+    date: shiftDateByDays(e.date, delta) || e.date,
+  }));
+}
+
+export function getFreshInitialRecurringRules(): RecurringRule[] {
+  const delta = getSampleDayDelta();
+  if (delta === 0) return INITIAL_RECURRING_RULES;
+  return INITIAL_RECURRING_RULES.map((r) => ({
+    ...r,
+    startDate: shiftDateByDays(r.startDate, delta) || r.startDate,
+    endDate: shiftDateByDays(r.endDate, delta),
+    lastGeneratedDate: shiftDateByDays(r.lastGeneratedDate, delta),
+  }));
+}
+
+export function getFreshDefaultBudgetSettings(): BudgetSettings {
+  const delta = getSampleDayDelta();
+  if (delta === 0 || !DEFAULT_BUDGET_SETTINGS.savingsGoals) {
+    return DEFAULT_BUDGET_SETTINGS;
+  }
+  return {
+    ...DEFAULT_BUDGET_SETTINGS,
+    savingsGoals: DEFAULT_BUDGET_SETTINGS.savingsGoals.map((g) => ({
+      ...g,
+      targetDate: shiftDateByDays(g.targetDate, delta),
+      createdAt: shiftDateByDays(g.createdAt, delta),
+      allocations: g.allocations?.map((a) => ({
+        ...a,
+        date: shiftDateByDays(a.date, delta) || a.date,
+      })),
+    })),
+  };
+}
 
 const EXPENSES_STORAGE_KEY = 'ledgerpulse_expenses_v1';
 const BUDGET_STORAGE_KEY = 'ledgerpulse_budget_settings_v1';
@@ -132,8 +189,9 @@ export function loadExpenses(): Expense[] {
   try {
     const raw = localStorage.getItem(EXPENSES_STORAGE_KEY);
     if (!raw) {
-      saveExpenses(SAMPLE_EXPENSES);
-      return SAMPLE_EXPENSES;
+      const fresh = getFreshSampleExpenses();
+      saveExpenses(fresh);
+      return fresh;
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -193,8 +251,9 @@ export function loadRecurringRules(): RecurringRule[] {
   try {
     const raw = localStorage.getItem(RECURRING_RULES_STORAGE_KEY);
     if (!raw) {
-      saveRecurringRules(INITIAL_RECURRING_RULES);
-      return INITIAL_RECURRING_RULES;
+      const freshRules = getFreshInitialRecurringRules();
+      saveRecurringRules(freshRules);
+      return freshRules;
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -219,8 +278,9 @@ export function loadBudgetSettings(): BudgetSettings {
   try {
     const raw = localStorage.getItem(BUDGET_STORAGE_KEY);
     if (!raw) {
-      saveBudgetSettings(DEFAULT_BUDGET_SETTINGS);
-      return DEFAULT_BUDGET_SETTINGS;
+      const freshSettings = getFreshDefaultBudgetSettings();
+      saveBudgetSettings(freshSettings);
+      return freshSettings;
     }
     const parsed = JSON.parse(raw);
     const loadedSettings: BudgetSettings = {

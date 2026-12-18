@@ -54,6 +54,10 @@ const TAB_TITLES: Record<AppTab, { title: string; subtitle: string }> = {
     title: 'Recurring Expense Schedules',
     subtitle: 'Automated daily, weekly, and monthly repeat ledger entries',
   },
+  goals: {
+    title: 'Savings Goals & Milestones',
+    subtitle: 'Target amounts, direct allocations, progress charts & recurring auto-save',
+  },
   insights: {
     title: 'AI Financial Insights',
     subtitle: 'Gemini pattern recognition, spending diagnostics, and saving tips',
