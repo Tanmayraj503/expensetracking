@@ -7,7 +7,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Plus,
-  Trash2,
+  Trash2, 
   Edit2,
   DollarSign,
   Clock,
